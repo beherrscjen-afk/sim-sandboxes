@@ -1,0 +1,60 @@
+.depth-pick:hover,
+.depth-pick:focus-visible {
+  background: var(--raised);
+  box-shadow: inset 2px 0 currentColor;
+}
+.depth-pick i {
+  pointer-events: none;
+}
+.depth-hint {
+  white-space: nowrap;
+  font-size: 0.73rem;
+}
+.price-tools {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+}
+.field .price-tools button {
+  min-width: 1.7rem;
+  min-height: 1.85rem;
+  border-radius: 3px;
+}
+.field .price-tools button:hover {
+  background: var(--raised);
+}
+.receipt[data-tone] {
+  --feedback: #85caff;
+  flex: none;
+  padding: .42rem .52rem;
+  border-inline-start: 2px solid var(--feedback);
+  background: color-mix(in srgb,var(--feedback) 10%,var(--surface));
+  color: var(--feedback);
+}
+.receipt[data-tone='filled'] { --feedback: var(--green); }
+.receipt[data-tone='warning'] { --feedback: var(--amber); }
+.receipt[data-tone='error'] { --feedback: var(--red); }
+.max-qty {
+  flex: none;
+  padding: 0.16rem 0.42rem;
+  border: 1px solid #725633;
+  border-radius: 3px;
+  color: var(--amber);
+  background: #302619;
+  font-weight: 700;
+  font-size: 0.84rem;
+}
+.max-qty:hover {
+  background: #46351f;
+}
+[lang='en'] .asset-name strong {
+  font-size: 1.06rem;
+}
+[lang='en'] .asset-name small {
+  font-size: 0.76rem;
+}
+@media (max-width: 1340px) {
+  .depth-hint {
+    display: none;
+  }
+}

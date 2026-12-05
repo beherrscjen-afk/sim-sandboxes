@@ -1,0 +1,57 @@
+.header-controls {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+}
+
+.language-switch {
+  display: flex;
+  align-items: center;
+  gap: .36rem;
+  padding: .36rem .55rem;
+  white-space: nowrap;
+  border: 1px solid var(--stroke);
+  border-radius: 4px;
+  color: var(--dim);
+  background: var(--raised);
+}
+
+.language-switch .current {
+  color: var(--amber);
+}
+
+.policy-form label {
+  display: grid;
+  color: var(--dim);
+  margin-top: .7rem;
+}
+
+.policy-form input {
+  width: 100%;
+  margin: .28rem 0 0;
+}
+
+.policy-form .policy-state {
+  display: flex;
+  gap: .7rem;
+}
+
+.policy-state span {
+  border: 1px solid var(--stroke);
+  border-radius: 4px;
+  padding: .1rem .55rem;
+}
+
+.policy .modal-actions button {
+  white-space: normal;
+}
+
+@media (max-width: 690px) {
+  .header-controls {
+    gap: .36rem;
+  }
+
+  .language-switch {
+    padding: .32rem .45rem;
+  }
+}

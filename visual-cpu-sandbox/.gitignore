@@ -1,0 +1,17 @@
+node_modules/
+dist/
+dist-ssr/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+*.log
+npm-debug.log*
+.vite/
+.vitest/
+coverage/
+.DS_Store
+Thumbs.db
+screenshots/
+browser_evidence/
+browser_sandbox/
