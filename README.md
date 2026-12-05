@@ -2,8 +2,6 @@
 
 I build small deterministic simulations in the browser so I can watch the state change and try the same inputs again when something looks off. Most of my work here is on the two Darkzone markets.
 
-I also keep my study notes and research checks in a private Markdown repository with a small JavaScript sync script. Some of those records came from an earlier repository that's now archived.
-
 ## Darkzone Market
 
 I wanted an order book I could trade against, then put under pressure by draining cash, raising taxes or making supplies harder to find. The current market has three books on one integer ledger. Cash and stock are reserved before they can be spent, and each resting order carries the tax rate it was placed with. Integer amounts make it possible to reconcile every balance after a fill, even when orders are partially filled or cancelled.
@@ -37,3 +35,9 @@ Orderbook Micro has a Chinese interface and opens offline. It needs Node.js only
 | [Visual CPU Sandbox](visual-cpu-sandbox/) | Step through assembly and watch memory change | `npm ci && npm run dev` |
 | [Pathfinding Arena](pathfinding-arena/) | Compare routes on changing terrain | `npm ci && npm run dev` |
 | [Orderbook Micro](orderbook-micro/) | Sell into three fixed bid levels | Open `index.html` locally |
+
+## Private Systems & Tooling
+
+- **AI Workflow & Knowledge Base:** Maintain a Git-backed Markdown knowledge base shared across multiple AI assistants, with explicit context-handoff, staging, and approval rules, plus a tested JavaScript exporter that pins each snapshot to exact Git commits.
+- **Source Verification Toolkit:** Built Python and JavaScript research utilities that track what was actually read, separate primary evidence from summaries and metadata, and preserve decision rationale, covered by regression tests for source handling, workflow routing, and feedback replay.
+- **Course Progress & Migration:** Designed a checkpoint-based course tracker so new sessions can resume from the last confirmed state, later migrated into the shared knowledge base with original Git history preserved.
