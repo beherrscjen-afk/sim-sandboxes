@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>单侧市价卖单订单簿 · 金融微沙盒</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #f5f6f1;
+      --ink: #172e2a;
+      --quiet: #52645d;
+      --line: #cfd7ce;
+      --green: #176450;
+      --deep: #153b32;
+      --mint: #b6ead0;
+      --loss: #9c392d;
+      font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+      color: var(--ink);
+      background: var(--paper);
+      font-variant-numeric: tabular-nums;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; }
+    main { width: min(1120px, calc(100% - 48px)); margin: 0 auto; padding: 32px 0 26px; }
+    h1, h2, p, dl, dd { margin: 0; }
+    .masthead { display: flex; align-items: center; gap: 14px; color: var(--green); font-weight: 700; }
+    .masthead::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+    .project, .term { font-family: Consolas, "Courier New", monospace; font-size: .8rem; font-weight: 400; }
+    .project { color: var(--quiet); }
+    h1 { font-size: clamp(1.5rem, 3vw, 2.55rem); line-height: 1.45; letter-spacing: -.035em; margin: 19px 0 22px; text-wrap: balance; }
+    h2 { font-size: 1.22rem; line-height: 1.5; }
+    .term, .small { color: var(--quiet); }
+    .small { font-size: .85rem; line-height: 1.65; }
+    .term { line-height: 1.55; }
+    .control, .panel { border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+    .control { display: grid; grid-template-columns: minmax(235px, 1.05fr) 1.4fr auto; align-items: center; gap: 24px; padding: 16px 24px; margin-bottom: 16px; }
+    .control-title { font-size: 1.1rem; font-weight: 700; }
+    .control .term { display: block; margin-top: 2px; }
+    .range-wrap { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; }
+    .range-wrap span { color: var(--quiet); font-size: .85rem; }
+    input { font: inherit; accent-color: var(--green); }
+    input[type=range] { width: 100%; min-width: 0; margin: 0; cursor: pointer; }
+    input[type=number] { width: 76px; font-size: 1.3rem; font-weight: 650; padding: 6px 8px; color: var(--ink); background: #fbfcf8; border: 1px solid #8da298; border-radius: 6px; text-align: center; }
+    input:focus-visible, a:focus-visible { outline: 3px solid #238c75; outline-offset: 3px; }
+    input[aria-invalid=true] { border-color: var(--loss); }
+    .amount-input { display: flex; align-items: center; gap: 8px; }
+    .validation { grid-column: 1 / -1; color: var(--loss); font-weight: 650; }
+    .dashboard { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .panel { padding: 20px 24px; min-width: 0; }
+    .section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+    .book { background: var(--deep); color: #f1faf3; border-color: var(--deep); }
+    .book .term, .book .small { color: #c7d9cd; }
+    .depth { color: var(--mint); font-size: .9rem; }
+    .levels { list-style: none; padding: 0; margin: 13px 0 11px; }
+    .level { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(50px, 1.1fr) 54px; align-items: center; gap: 13px; border-top: 1px solid #446458; padding: 9px 0; }
+    .level-title { font-size: .78rem; color: #c7d9cd; display: block; line-height: 1.4; }
+    .level-price { font-weight: 700; font-size: 1.25rem; }
+    .level-price small { font-size: .78rem; font-weight: 400; }
+    .cells { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+    .cell, .key { background: transparent; border: 1px solid #88a799; border-radius: 2px; }
+    .cell { height: 20px; }
+    .cell.filled, .key.filled { border-color: var(--mint); background: var(--mint); }
+    .level-fill { font-size: .82rem; text-align: right; color: #c7d9cd; }
+    .level.active .level-fill { color: var(--mint); font-weight: 700; }
+    .legend { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 14px; }
+    .key { display: inline-block; width: 11px; height: 11px; margin-right: 5px; }
+    .book-note { margin-top: 4px; }
+    .fills { display: flex; flex-direction: column; }
+    .status { font-size: .85rem; font-weight: 650; color: var(--green); }
+    table { border-collapse: collapse; width: 100%; font-size: .95rem; margin: 12px 0; }
+    th, td { text-align: right; padding: 9px 2px; border-bottom: 1px solid var(--line); }
+    th:first-child, td:first-child { text-align: left; }
+    th { font-size: .78rem; color: var(--quiet); font-weight: 600; }
+    .totals { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: auto; padding-top: 10px; }
+    .totals dt { font-size: .9rem; color: var(--quiet); }
+    .totals dd { font-size: clamp(1.55rem, 3vw, 2.25rem); line-height: 1.45; font-weight: 700; }
+    .unit { font-size: .85rem; font-weight: 500; }
+    .method { margin-top: 6px; }
+    .notice { grid-column: 1 / -1; border: 1px solid #dfafa5; border-left: 5px solid var(--loss); border-radius: 8px; background: #fff3ee; color: #842f24; padding: 14px 20px; }
+    .notice strong { display: block; margin: 2px 0; font-size: 1.1rem; }
+    .notice .term { color: #843e32; }
+    .slip-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px; margin: 10px 0 5px; color: var(--green); }
+    .slip-line strong { font-size: 2rem; line-height: 1.3; }
+    .loss { color: var(--loss); }
+    .explanation { font-size: .96rem; }
+    .compare-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 6px 0; }
+    .compare-row dt { font-size: .9rem; }
+    .compare-row dd { font-weight: 650; white-space: nowrap; }
+    .compare-row:last-child { border-top: 1px solid var(--line); margin-top: 3px; padding-bottom: 0; }
+    footer { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin-top: 18px; }
+    footer section { padding: 13px 16px; background: #eaf0e7; border-radius: 8px; }
+    footer h2 { font-size: .93rem; margin-bottom: 4px; }
+    footer p, footer ul { font-size: .82rem; line-height: 1.7; color: #465a50; }
+    footer ul { margin: 0; padding-left: 1.2em; }
+    a { color: #1b634e; text-underline-offset: 2px; }
+    @media (max-width: 780px) {
+      main { width: calc(100% - 32px); padding-top: 20px; }
+      .control { grid-template-columns: 1fr auto; gap: 12px 16px; }
+      .range-wrap { grid-column: 1 / -1; grid-row: 2; }
+      .amount-input { grid-column: 2; grid-row: 1; }
+      .dashboard { grid-template-columns: 1fr; }
+      footer { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 430px) {
+      main { width: calc(100% - 24px); }
+      .control, .panel { padding: 15px; }
+      .level { grid-template-columns: 1fr minmax(60px, .85fr) 48px; gap: 8px; }
+      .cells { gap: 3px; }
+      input[type=number] { width: 60px; }
+    }
+  </style>
+  <script id="orderbook-engine">
+    const OrderBookEngine = (() => {
+      const book = Object.freeze([
+        Object.freeze({ price: 100, available: 2 }),
+        Object.freeze({ price: 90, available: 5 }),
+        Object.freeze({ price: 80, available: 3 })
+      ]);
+      const bestBid = book[0].price;
+      const depth = book.reduce((sum, level) => sum + level.available, 0);
+
+      function validateQuantity(input) {
+        if (typeof input === "string" && input.trim() === "") {
+          return { ok: false, message: "请输入卖出数量（1–15 的整数）。" };
+        }
+        if (typeof input !== "number" &&
+            (typeof input !== "string" || !/^[+-]?\d+$/.test(input.trim()))) {
+          return { ok: false, message: "卖出数量须为 1–15 的整数。" };
+        }
+        const quantity = Number(input);
+        if (!Number.isInteger(quantity) || quantity < 1 || quantity > 15) {
+          return { ok: false, message: "卖出数量须为 1–15 的整数。" };
+        }
+        return { ok: true, quantity };
+      }
+
+      function matchSell(input) {
+        const checked = validateQuantity(input);
+        if (!checked.ok) throw new RangeError(checked.message);
+
+        const quantity = checked.quantity;
+        let remaining = quantity;
+        let total = 0;
+        const levels = book.map(({ price, available }) => {
+          const filled = Math.min(remaining, available);
+          const amount = price * filled;
+          remaining -= filled;
+          total += amount;
+          return { price, available, filled, amount };
+        });
+        const filled = quantity - remaining;
+        const average = total / filled;
+        const slippage = average - bestBid;
+        const estimate = filled * bestBid;
+        return {
+          quantity, levels, filled, cancelled: remaining, total, average,
+          slippage, slippageRate: slippage / bestBid, estimate, difference: total - estimate
+        };
+      }
+
+      return Object.freeze({ book, bestBid, depth, validateQuantity, matchSell });
+    })();
+  </script>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="masthead">金融微沙盒 <span class="project">orderbook-micro</span></div>
+      <h1>面对同一份买盘，我想卖的数量增加时，哪些时候成交均价会下降？买单吃完以后，再多卖 1 件会怎样？</h1>
+    </header>
+
+    <section class="control" aria-labelledby="quantity-label">
+      <div>
+        <label class="control-title" id="quantity-label" for="quantity">卖出数量<span class="term">（Market Sell / 试卖数量）</span></label>
+        <p class="small">市价卖出 · 立即成交，剩余取消（IOC / Immediate-or-Cancel）</p>
+      </div>
+      <div class="range-wrap">
+        <span>1</span>
+        <input id="quantity-range" aria-label="拖动调整卖出数量（件）" type="range" min="1" max="15" step="1" value="1">
+        <span>15</span>
+      </div>
+      <div class="amount-input">
+        <input id="quantity" aria-describedby="quantity-unit quantity-error" type="number" inputmode="numeric" min="1" max="15" step="1" value="1">
+        <span id="quantity-unit">件</span>
+      </div>
+      <p class="validation" id="quantity-error" role="alert" hidden></p>
+    </section>
+
+    <div class="dashboard">
+      <section class="panel book" aria-labelledby="book-title">
+        <div class="section-head">
+          <h2 id="book-title">初始买盘 <span class="term">Order Book（订单簿）</span></h2>
+          <span class="depth">总深度 <strong id="initial-depth"></strong> 件</span>
+        </div>
+        <ol class="levels" id="book-levels"></ol>
+        <div class="legend small">
+          <span>每格 1 件</span>
+          <span><i class="key filled" aria-hidden="true"></i>已吃单</span>
+          <span><i class="key" aria-hidden="true"></i>剩余买盘</span>
+        </div>
+        <p class="small book-note">以上价格与数量为教学演示用的静态演算假设。</p>
+      </section>
+
+      <section class="panel fills" data-result aria-labelledby="fills-title">
+        <div class="section-head">
+          <h2 id="fills-title">分档成交明细</h2>
+          <span class="status" id="fill-status" aria-live="polite"></span>
+        </div>
+        <p class="small">价格优先（Price Priority），从最高买价开始成交。</p>
+        <table aria-labelledby="fills-title">
+          <thead><tr><th scope="col">买盘档位</th><th scope="col">成交价</th><th scope="col">成交件数</th><th scope="col">分档金额</th></tr></thead>
+          <tbody id="fill-rows"></tbody>
+        </table>
+        <dl class="totals">
+          <div><dt>成交总额</dt><dd><span id="total"></span> <span class="unit">元</span></dd></div>
+          <div><dt>已成交均价</dt><dd><span id="average"></span> <span class="unit">元/件</span></dd></div>
+        </dl>
+        <p class="method small">Average Fill Price（成交均价）= 成交总额 ÷ 已成交件数</p>
+      </section>
+
+      <aside class="notice" id="cancel-notice" role="status" hidden>
+        <div class="term">Unfilled / Cancelled（未成交 / 已取消）</div>
+        <strong id="cancel-text"></strong>
+        <p>未成交的货仍在自己手里，不会排队等下一个买家。</p>
+      </aside>
+
+      <section class="panel" data-result aria-labelledby="slip-title">
+        <div class="section-head">
+          <h2 id="slip-title">卖出滑点</h2><span class="term">Slippage（滑点）</span>
+        </div>
+        <p class="small">相对下单前的买一价 <span class="best-bid"></span> 元/件</p>
+        <div class="slip-line" id="slip-line">
+          <div><strong id="slippage"></strong> <span class="unit">元/件</span></div>
+          <span id="slip-percent"></span>
+        </div>
+        <p class="explanation" id="slip-explanation"></p>
+      </section>
+
+      <section class="panel" data-result aria-labelledby="comparison-title">
+        <h2 id="comparison-title">按买一价估算的金额对比</h2>
+        <dl>
+          <div class="compare-row"><dt>按买一价估算<span class="small">（已成交件数 × <span class="best-bid"></span> 元）</span></dt><dd id="estimate"></dd></div>
+          <div class="compare-row"><dt>实际成交总额</dt><dd id="received"></dd></div>
+          <div class="compare-row"><dt>差额<span class="small">（实际 − 估算）</span></dt><dd id="difference"></dd></div>
+        </dl>
+      </section>
+    </div>
+
+    <footer>
+      <section><h2>固定条件</h2><p>每次重算均回到同一份初始买盘。无自动补单、无随机波动、无卖盘挂单与撤单，不计手续费与税费。</p></section>
+      <section><h2>能解释到哪儿</h2><p>买一档吃完、开始以更低价成交时，按买一价估算的金额会高于实际立即变现金额。本页回答不了“如果挂 105 元等别人买为什么半天卖不掉”或“下一分钟为什么会有新买家出价”。</p></section>
+      <section>
+        <h2>参考来源</h2>
+        <ul>
+          <li><a href="https://www.investor.gov/introduction-investing/general-resources/news-alerts/alerts-bulletins/investor-bulletins-14">美国证券交易委员会（SEC）Investor.gov：市价单与大单分价位成交</a></li>
+          <li><a href="https://www.investor.gov/introduction-investing/investing-basics/glossary/immediate-or-cancel-order">Investor.gov：IOC 词条</a></li>
+          <li><a href="https://www.nasdaq.com/products/north-american-markets/nasdaq-stock-market">Nasdaq：价格 / 时间优先规则</a>。本页仅演示不同价位间的价格优先。</li>
+        </ul>
+      </section>
+    </footer>
+  </main>
+  <script>
+    (() => {
+      const { book, depth, bestBid, validateQuantity, matchSell } = OrderBookEngine;
+      const byId = id => document.getElementById(id);
+      const put = (id, value) => { byId(id).textContent = value; };
+      const formatter = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 });
+      const fmt = value => formatter.format(value === 0 ? 0 : value);
+      const number = byId("quantity");
+      const range = byId("quantity-range");
+      const error = byId("quantity-error");
+      put("initial-depth", depth);
+      document.querySelectorAll(".best-bid").forEach(el => { el.textContent = bestBid; });
+
+      function renderBook(result) {
+        byId("book-levels").innerHTML = book.map(({ price, available }, index) => {
+          const filled = result ? result.levels[index].filled : 0;
+          const cells = Array.from({ length: available }, (_, item) =>
+            '<i class="cell' + (item < filled ? ' filled' : '') + '"></i>').join("");
+          const best = index === 0 ? " · Best Bid（最优买价）" : "";
+          return `<li class="level${filled ? " active" : ""}">
+            <div><span class="level-title">第 ${index + 1} 档${best}</span>
+              <span class="level-price">${price} <small>元 × ${available} 件</small></span></div>
+            <div class="cells" aria-hidden="true">${cells}</div>
+            <span class="level-fill">${result ? "吃 " + filled + " 件" : "—"}</span></li>`;
+        }).join("");
+      }
+
+      function render() {
+        const checked = validateQuantity(number.value);
+        const result = checked.ok ? matchSell(checked.quantity) : null;
+        number.setAttribute("aria-invalid", String(!checked.ok));
+        error.textContent = checked.ok ? "" : checked.message;
+        error.hidden = checked.ok;
+        document.querySelectorAll("[data-result]").forEach(el => { el.hidden = !result; });
+        renderBook(result);
+        byId("cancel-notice").hidden = !result || result.cancelled === 0;
+        if (!result) return;
+
+        range.value = result.quantity;
+        byId("fill-rows").innerHTML = result.levels.flatMap((level, index) =>
+          level.filled ? [`<tr><td>第 ${index + 1} 档</td><td>${level.price} 元</td>
+            <td>${level.filled} 件</td><td>${fmt(level.amount)} 元</td></tr>`] : []).join("");
+        put("fill-status", `已成交 ${result.filled} 件 · 已取消 ${result.cancelled} 件`);
+        put("total", fmt(result.total));
+        put("average", fmt(result.average));
+        put("slippage", fmt(result.slippage));
+        put("slip-percent", `（${fmt(result.slippageRate * 100)}%）`);
+        byId("slip-line").classList.toggle("loss", result.slippage < 0);
+        put("slip-explanation", result.slippage < 0
+          ? `平均每件比最初看到的 ${bestBid} 元少卖 ${fmt(-result.slippage)} 元`
+          : `全部按买一价 ${bestBid} 元成交，无滑点`);
+        put("estimate", `${fmt(result.estimate)} 元`);
+        put("received", `${fmt(result.total)} 元`);
+        put("difference", `${fmt(result.difference)} 元`);
+        byId("difference").classList.toggle("loss", result.difference < 0);
+        put("cancel-text", result.cancelled
+          ? `成交 ${result.filled} 件，剩余 ${result.cancelled} 件未成交，已取消，无成交价` : "");
+      }
+
+      number.addEventListener("input", render);
+      range.addEventListener("input", () => {
+        number.value = range.value;
+        render();
+      });
+      render();
+    })();
+  </script>
+</body>
+</html>

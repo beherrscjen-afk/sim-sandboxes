@@ -1,32 +1,34 @@
 # Sim Sandboxes
 
-I keep this collection for small deterministic simulations and experiments with interactive systems. The browser makes a useful workbench for them. I can see a state change as it happens and replay the same inputs when something looks off.
+I build small deterministic simulations in the browser so I can watch the state change and try the same inputs again when something looks off. Most of my work here is on the two Darkzone markets.
 
-I also keep a private knowledge system in Markdown, with a small JavaScript sync script. It brings together learning notes and research checks that used to live in a separate repository, now archived.
+I also keep my study notes and research checks in a private Markdown repository with a small JavaScript sync script. Some of those records came from an earlier repository that's now archived.
 
 ## Darkzone Market
 
 I wanted an order book I could trade against, then put under pressure by draining cash, raising taxes or making supplies harder to find. The current market has three books on one integer ledger. Cash and stock are reserved before they can be spent, and each resting order carries the tax rate it was placed with. Integer amounts make it possible to reconcile every balance after a fill, even when orders are partially filled or cancelled.
 
-You can price an order from a book level, step inside the spread, or size from available funds and depth. Macro controls run in both directions. Money comes out of available agent balances only if there is enough to retire the full tranche, which keeps frozen orders intact.
+Click a bid or ask to set a limit price, or move one unit inside the spread. MAX accounts for tax on limit buys and checks available depth for market orders. You can dial each shock up or down. Lowering the money supply only works if agents have enough unreserved cash to cover the whole reduction. Open orders keep their reserves.
 
-The agents currently run on deterministic local rules. The optional policy adapter accepts an OpenAI-compatible endpoint and only allows a small quote adjustment. I'd like to use it as the starting point for testing how several model-driven agents behave when liquidity dries up. The current experiment is deliberately narrower, with one bounded policy input and deterministic matching.
+The agents follow deterministic local rules by default. An optional OpenAI-compatible endpoint can suggest a single quote adjustment, capped at 20 basis points in either direction. I'd like to try giving several agents their own model-driven strategies and see how they trade when liquidity dries up.
 
 ## Darkzone Market v1
 
-The earlier market is a separate prototype with its own assets and terminal layout. I kept it around to compare how its controller, shared command queue and React panels organize matching state with the newer implementation.
+This earlier implementation has its own assets and terminal layout. I kept it so I could compare how the two versions queue orders, track fills and show the results in React.
 
-## Visual CPU Sandbox
+## Smaller sandboxes
 
-A small assembler and CPU you can step through in the browser. The register view, RAM grid and pixel output make it easier to follow where a value goes after each instruction.
+**Visual CPU Sandbox** lets you assemble a short program and step through it, following a value from a register to RAM or the pixel display.
 
-## Pathfinding Arena
+**Pathfinding Arena** runs four algorithms on the same grid. You can edit the terrain and compare the new routes, or reuse a seed to return to the original map.
 
-Four pathfinding algorithms run against the same grid. Change the terrain while they run to see what they replan and how much ground they cover. A shared seed makes runs easier to compare.
+**Orderbook Micro** is an early zero-dependency prototype I wrote before the full market simulators. It does one thing in a single HTML file. Change the size of a market sell order to see which bids fill and how much goes unsold.
 
 ## Run locally
 
-Each project has its own lockfile and tests. Use Node.js 24 and run the commands in that project's directory.
+The first four apps use Vite and let you switch between English and Chinese. With Node.js 24, run the commands below in the app's directory. Each has its own lockfile and runs its tests with `npm test`.
+
+Orderbook Micro has a Chinese interface and opens offline. It needs Node.js only for the tests. Run `node test_orderbook.mjs` in `orderbook-micro/`.
 
 | Project | What it does | Start |
 | --- | --- | --- |
@@ -34,3 +36,4 @@ Each project has its own lockfile and tests. Use Node.js 24 and run the commands
 | [Darkzone Market v1](darkzone-market-v1/) | The earlier standalone market prototype | `npm ci && npm run dev` |
 | [Visual CPU Sandbox](visual-cpu-sandbox/) | Step through assembly and watch memory change | `npm ci && npm run dev` |
 | [Pathfinding Arena](pathfinding-arena/) | Compare routes on changing terrain | `npm ci && npm run dev` |
+| [Orderbook Micro](orderbook-micro/) | Sell into three fixed bid levels | Open `index.html` locally |
