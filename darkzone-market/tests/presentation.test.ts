@@ -15,6 +15,7 @@ test('both dictionaries cover every commodity, strategy, contact, event and comm
   const eventLabels = {
     TRADE: true, COMMAND: true, SUPPLY_DROP_SKIPPED: true, SUPPLY_DROP: true, CONTACT_REFRESH: true,
     BARTER_COMPLETED: true, WAREHOUSE_EXPANDED: true, EVENT_STARTED: true, EVENT_ENDED: true, CHALLENGE_ENDED: true,
+    OPERATION_RESTED: true, PREPARATION: true, PUBLIC_REBATE: true,
   } as const satisfies Record<WorldEvent['type'], true>
   for (const lang of ['en', 'zh'] as const) {
     const { goods, labels, reasons } = dictionaries[lang]
@@ -39,6 +40,12 @@ test('localized interactive commands use item names and current placement or off
   const medkit = snapshot.player.warehouse.items.find(v => v.assetId === 'field_medkit')!
   assert.deepEqual(parseInstruction('买入 野战医疗包 2 500', snapshot), {
     kind: 'engine', action: { type: 'BUY_NOW', payload: { assetId: 'field_medkit', qty: 2, priceLimit: 500 } },
+  })
+  assert.deepEqual(parseInstruction('休战 开启', snapshot), {
+    kind: 'engine', action: { type: 'SET_REST', payload: { resting: true } },
+  })
+  assert.deepEqual(parseInstruction('倍速 0.5', snapshot), {
+    kind: 'engine', action: { type: 'SET_SPEED', payload: { speed: 0.5 } },
   })
   assert.deepEqual(parseInstruction('buy "Field medkit" 2 500', snapshot), parseInstruction('买入 野战医疗包 2 500', snapshot))
   assert.deepEqual(parseInstruction(`移动 ${medkit.instanceId} 临时背包 0 0`, snapshot), {
@@ -120,18 +127,26 @@ test('native fetch adapter sends a minimal prompt, sanitizes output and skips ti
   assert.equal(providerConfig({ XAI_API_KEY: 'placeholder' })?.baseURL, grokPreset.baseURL)
 })
 
+test('Grok is the default xAI preset and absent credentials never create a live config', () => {
+  assert.equal(providerConfig({ XAI_API_KEY: '  ' }), null)
+  assert.deepEqual(providerConfig({ XAI_API_KEY: 'test-placeholder' }), { ...grokPreset, apiKey: 'test-placeholder' })
+  assert.deepEqual(providerConfig({
+    XAI_API_KEY: 'test-placeholder', MARKET_AI_MODEL: 'custom-model', MARKET_AI_BASE_URL: 'https://example.test/v1',
+  }), { model: 'custom-model', baseURL: 'https://example.test/v1', apiKey: 'test-placeholder' })
+})
+
 function invokeCLI(...args: string[]) {
   const entry = fileURLToPath(new URL('../tools/cli.js', import.meta.url))
   return spawnSync(process.execPath, [entry, ...args], { encoding: 'utf8', input: scriptedInput, timeout: 30_000 })
 }
 const scriptedInput = ['帮助', '仓库', '移动 1 临时背包 0 0', '移动 1 主仓库 0 0', '整理',
-  '盘口', '联络人', '倍速 4', '单步', '买入 野战医疗包 0', '天灾 断供 野战医疗包',
+  '盘口', '联络人', '倍速 5', '单步', '买入 野战医疗包 0', '天灾 断供 野战医疗包',
   '事件', '语言 en', 'status', 'quit', ''].join('\n')
 
 test('CLI runs a Chinese play session and flips language without replacing the game state', () => {
   const result = invokeCLI('play', '--lang', 'zh')
   assert.equal(result.status, 0, result.stderr)
-  for (const sample of ['主仓库', '联络人', '野战医疗包', '参数不正确', '断供', 'Language set to English.', 'Tick 1', '4×'])
+  for (const sample of ['主仓库', '联络人', '野战医疗包', '参数不正确', '断供', 'Language set to English.', 'Tick 1', '5×'])
     assert(result.stdout.includes(sample), sample)
   assert.equal(result.stderr, '')
 })

@@ -22,6 +22,7 @@ test('an old player listing settles at its own tax while the current buyer pays 
     payload: { assetId: 'field_medkit', price: 499, qty: 1, instanceIds: [item.instanceId] },
   })
   assert.equal(listing.order?.reason, 'rested')
+  assert.equal(listing.listingFee, 3)
   assert.equal(session.snapshot().player.warehouse.items.find(i => i.instanceId === item.instanceId)?.zone, 'listed')
   assert.equal(session.snapshot().player.warehouse.totalQuotaUsed, start.player.warehouse.totalQuotaUsed)
 
@@ -30,7 +31,7 @@ test('an old player listing settles at its own tax while the current buyer pays 
   assert.equal(ai({ type: 'BUY_NOW', payload: { assetId: 'field_medkit', qty: 1, priceLimit: 499 } }).order?.filled, 1)
   const end = session.snapshot()
   assert.equal(end.tick, 0)
-  assert.equal(end.player.cash - start.player.cash, 494)
+  assert.equal(end.player.cash - start.player.cash, 494 - listing.listingFee!)
   assert.equal(start.ai!.cash - end.ai!.cash, 514)
   assert.equal(end.economy.taxes - start.economy.taxes, 20)
   assert.equal(end.player.warehouse.totalQuotaUsed, start.player.warehouse.totalQuotaUsed - 1)

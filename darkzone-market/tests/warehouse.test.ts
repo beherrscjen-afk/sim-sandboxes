@@ -40,7 +40,7 @@ test('moves respect both boundaries and collisions; rotated items detect stale c
   assert.equal(warehouse.rotate(1, 2).ok, true)
   assert.deepEqual(warehouse.find(1), {
     instanceId: 1, assetId: 'weapon_parts', revision: 3, zone: 'backpack', x: 2, y: 2,
-    width: 2, height: 1, rotated: true,
+    width: 2, height: 1, rotated: true, sellableAtTick: 0,
   })
   warehouse.audit([0, 2, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0])
 })

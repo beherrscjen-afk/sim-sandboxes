@@ -10,7 +10,7 @@ function player(run: MarketSession) {
 test('challenge replays same-tick commands, manual intervention, and the final result', () => {
   const sim = new MarketSession({ seed: 64, ai: true })
   const send = player(sim)
-  send({ type: 'SET_SPEED', payload: { speed: 4 } })
+  send({ type: 'SET_SPEED', payload: { speed: 5 } })
   send({ type: 'STEP', payload: {} })
   send({ type: 'BUY_NOW', payload: { assetId: 'field_medkit', qty: 2, priceLimit: 800 } })
   send({ type: 'BARTER', payload: { offerId: 'barter_ap_ammo' } })
@@ -57,20 +57,23 @@ test('sandbox resume keeps checksums and deduplicates previously recorded comman
   assert.throws(() => applyReplaySegment(new MarketSession(sim.options), tampered), /digest mismatch/)
 })
 
-test('one 4x callback still advances one tick, and stopped callbacks cannot mutate a run', () => {
+test('all five speeds preserve one tick per callback and stopped callbacks cannot mutate a run', () => {
   let callback = () => {}
   let interval = 0
   const clock = new MarketClock((cb, ms) => { callback = cb; interval = ms; return () => {} })
   const send = (commandId: number, action: ActionV1) =>
     clock.dispatch({ schemaVersion: 1, runId: clock.run.runId, commandId, ...action })
   clock.start()
-  assert.equal(interval, 4000)
+  assert.equal(interval, 2500)
   callback()
   assert.equal(clock.run.currentTick, 0)
   const old = callback
-  send(1, { type: 'SET_SPEED', payload: { speed: 4 } })
-  assert.equal(interval, 1000)
-  send(2, { type: 'RESUME', payload: {} })
+  let id = 0
+  for (const [speed, milliseconds] of [[0.5, 5000], [1.5, 1667], [2, 1250], [5, 500]] as const) {
+    assert.ok(send(++id, { type: 'SET_SPEED', payload: { speed } }).ok)
+    assert.ok(Math.abs(interval - milliseconds) < 1)
+  }
+  send(++id, { type: 'RESUME', payload: {} })
   old()
   assert.equal(clock.run.currentTick, 0)
   callback()

@@ -20,9 +20,10 @@ export function traderName(lang: Language, id: string) {
 export function receiptText(lang: Language, receipt: CommandReceiptV1) {
   const t = dictionaries[lang].labels
   const label = translateReason(lang, receipt.reason)
+  const fee = receipt.listingFee === undefined ? '' : ` · ${t.listingFee} ${receipt.listingFee}`
   return receipt.order
-    ? `${label} · ${t.fill} ${receipt.order.filled} · ${t.left} ${receipt.order.remaining}`
-    : label
+    ? `${label} · ${t.fill} ${receipt.order.filled} · ${t.left} ${receipt.order.remaining}${fee}`
+    : label + fee
 }
 
 export function leaderboardText(s: SnapshotV1, lang: Language) {
@@ -44,15 +45,16 @@ export function reportText(s: SnapshotV1, lang: Language, upgrades: readonly Exp
     `${t.title} · ${t.report}`,
     `${t.seed} ${s.seed} · ${t.tick} ${s.tick}/${numeric(s.endTick)} · ${t.manualEvents} ${s.manualEventsTriggered ? t.yes : t.no}`,
     leaderboardText(s, lang),
-    [t.name, t.high, t.low, t.close, t.naturalVolume, t.systemVolume].join(' | '),
+    [t.name, t.official, t.high, t.low, t.close, t.naturalVolume, t.systemVolume].join(' | '),
     ...commodityIds.map(id => {
       const m = s.markets[id]
-      return [goods[id], numeric(m.high), numeric(m.low), m.price, m.naturalVolume, m.systemVolume].join(' | ')
+      return [goods[id], m.officialPrice, numeric(m.high), numeric(m.low), m.price, m.naturalVolume, m.systemVolume].join(' | ')
     }),
     `${t.barters} · ${barterIds.map(id => `${t[id]} ${s.stats.barters[id]}`).join(' / ')}`,
     `${t.skipped} ${s.stats.skippedDrops} · ${t.expansions} ${s.stats.expansions}`,
     ...upgrades.map(e => `  ${t.tick} ${e.tick} · ${traderName(lang, e.payload.id)} → ${e.payload.capacity}`),
     `${t.totalMoney} ${s.economy.money} · ${t.publicCash} ${s.economy.publicCash} · ${t.fees} ${s.economy.taxes}`,
+    `${t.publicAvailable} ${s.economy.publicAvailable} · ${t.publicFrozen} ${s.economy.publicFrozen} · ${t.publicSealed} ${s.economy.publicSealed}`,
     `${t.check} ${t.passed}`,
   )
 }
@@ -64,6 +66,7 @@ export function statusText(s: SnapshotV1, lang: Language) {
     `${t[s.mode]} · ${t.tick} ${tick}${s.endTick === null ? '' : '/' + s.endTick} · ${s.ended ? t.finished : s.running ? t.running : t.paused} · ${s.speed}×`,
     `${t.cash} ${player.cash} · ${t.locked} ${player.locked} · ${t.rank} ${s.leaderboard.player.rank}/${s.leaderboard.total}`,
     `${t.strategy} ${t[player.strategy]}${player.pendingStrategy ? ' (' + t.pending + ' ' + t[player.pendingStrategy] + ')' : ''} · ${t.nextSupply} ${Math.max(0, player.nextSupplyTick - tick)}`,
+    `${t.restState} ${player.nextResting ? t.restOn : t.restOff} · ${t.restLock} ${player.restLockTick}`,
     `${t.baseTax} ${bps(s.economy.baseTaxBps)} · ${t.liveTax} ${bps(s.economy.taxBps)}`,
     ...s.activeEvents.map(({ event, assetId, endsAt }) => `${t[event]}${assetId ? ' · ' + dictionaries[lang].goods[assetId] : ''} · ${t.activeUntil} ${endsAt}`),
   )
@@ -73,10 +76,11 @@ export function marketText(s: SnapshotV1, lang: Language) {
   const { labels: t, goods } = dictionaries[lang]
   return lines(
     t.market,
-    [t.name, t.last, t.bid, t.ask, t.qty].join(' | '),
+    [t.name, t.official, t.listingRange, t.last, t.bid, t.ask, t.qty].join(' | '),
     ...commodityIds.map(id => {
       const m = s.markets[id]
-      return [goods[id], m.price, numeric(m.bids[0]?.price), numeric(m.asks[0]?.price), s.player.stock[id]].join(' | ')
+      return [goods[id], m.officialPrice, `${m.minListingPrice}–${m.maxListingPrice}`, m.price, numeric(m.bids[0]?.price),
+        numeric(m.asks[0]?.price), s.player.stock[id]].join(' | ')
     }),
   )
 }
@@ -126,7 +130,8 @@ export function warehouseText(s: SnapshotV1, lang: Language) {
     `${t.expansion} ${numeric(w.nextExpansionCash)}`,
     ...sections,
     [t.instance, t.name, t.location].join(' | '),
-    ...w.items.map(item => `#${item.instanceId} · ${goods[item.assetId]} · ${t[item.zone]} ${item.x === null ? '' : `(${item.x},${item.y})`} ${item.width}×${item.height}${item.rotated ? ' · ' + t.rotated : ''}`),
+    ...w.items.map(item => `#${item.instanceId} · ${goods[item.assetId]} · ${t[item.zone]} ${item.x === null ? '' : `(${item.x},${item.y})`} ${item.width}×${item.height}${item.rotated ? ' · ' + t.rotated : ''}${
+      (item.sellableAtTick ?? 0) > s.tick ? ` · ${t.marked} · ${t.markTicks} ${item.sellableAtTick! - s.tick}` : ''}`),
   )
 }
 
@@ -153,5 +158,13 @@ export function eventText(e: EventV1, lang: Language): string {
       return `${prefix} · ${t[e.payload.event]}${e.payload.assetId ? ' · ' + goods[e.payload.assetId] : ''}`
     case 'CHALLENGE_ENDED':
       return `${prefix} · ${t.rank} ${e.payload.rank} · ${t.wealth} ${e.payload.totalValue}`
+    case 'OPERATION_RESTED':
+      return `${prefix} · ${traderName(lang, e.payload.id)}`
+    case 'PREPARATION': {
+      const items = commodityIds.filter(id => e.payload.consumed[id]).map(id => goods[id] + '×' + e.payload.consumed[id])
+      return `${prefix} · ${traderName(lang, e.payload.id)} · ${items.join(' / ') || t.none} · ${t.spent} ${e.payload.spent}`
+    }
+    case 'PUBLIC_REBATE':
+      return `${prefix} · ${e.payload.amount}`
   }
 }

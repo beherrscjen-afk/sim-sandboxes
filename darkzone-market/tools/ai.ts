@@ -1,12 +1,14 @@
 import type { ActionV1, SnapshotV1 } from '../src/index.js'
 import { commodityIds } from '../src/game/catalog.js'
 import { barterIds, supplyStrategies } from '../src/game/rules.js'
+import { grokIntegration } from '../src/presentation/grok.js'
+import { mockDecisionInterval } from '../src/presentation/mockPolicy.js'
 
-export const grokPreset = Object.freeze({ baseURL: 'https://api.x.ai/v1', model: 'grok-4.7' })
-export const aiDecisionInterval = 24
+export const grokPreset = Object.freeze({ baseURL: grokIntegration.baseURL, model: grokIntegration.model })
+export const aiDecisionInterval = mockDecisionInterval
 
 type AIAction = Extract<ActionV1, {
-  type: 'BUY_NOW' | 'SELL_NOW' | 'LIST_ITEMS' | 'CANCEL_LISTING' | 'BARTER' | 'SET_SUPPLY_STRATEGY'
+  type: 'BUY_NOW' | 'SELL_NOW' | 'LIST_ITEMS' | 'CANCEL_LISTING' | 'BARTER' | 'SET_SUPPLY_STRATEGY' | 'SET_REST'
 }>
 
 type Policy = (snapshot: SnapshotV1) => AIAction | null | Promise<AIAction | null>
@@ -55,6 +57,9 @@ export function parseAIAction(raw: unknown): AIAction | null {
         const strategy = supplyStrategies.find(id => id === p.strategy)
         return strategy && only('strategy') ? { type: value.type, payload: { strategy } } : null
       }
+      case 'SET_REST':
+        return only('resting') && typeof p.resting === 'boolean'
+          ? { type: value.type, payload: { resting: p.resting } } : null
       default:
         return null
     }
@@ -71,39 +76,30 @@ export function policyView(snapshot: SnapshotV1) {
     tick: snapshot.tick,
     cash: ai.cash,
     stock: ai.stock,
+    sellable: ai.sellable,
+    resting: ai.resting,
+    nextResting: ai.nextResting,
+    restLockTick: ai.restLockTick,
     orders: ai.orders,
     markets: commodityIds.map(assetId => {
       const market = snapshot.markets[assetId]
-      return { assetId, bid: market.bids[0]?.price, ask: market.asks[0]?.price, last: market.price }
+      return { assetId, bid: market.bids[0]?.price, ask: market.asks[0]?.price, last: market.price,
+        reference: market.officialPrice, minListing: market.minListingPrice, maxListing: market.maxListingPrice }
     }),
     contacts: snapshot.contacts.map(({ id, revision, inputs, output, cashFee }) => ({ id, revision, inputs, output, cashFee })),
   }
 }
 
-export function mockPolicy(snapshot: SnapshotV1): AIAction | null {
-  const ai = snapshot.ai
-  if (!ai) return null
-  for (const assetId of commodityIds) {
-    const { bids, asks, price } = snapshot.markets[assetId]
-    const bid = bids[0]?.price, ask = asks[0]?.price
-    if (ai.stock[assetId] > 0 && bid !== undefined && 100 * bid >= 85 * price)
-      return { type: 'SELL_NOW', payload: { assetId, qty: 1, priceLimit: bid } }
-    if (ai.stock[assetId] > 1 && ai.orders.length < 3)
-      return { type: 'LIST_ITEMS', payload: { assetId, qty: 1, price: ask ?? price } }
-    if (!ai.stock[assetId] && ask !== undefined && ai.cash > ask * 2 && 100 * ask <= 98 * price)
-      return { type: 'BUY_NOW', payload: { assetId, qty: 1, priceLimit: ask } }
-  }
-  return null
-}
+export { mockPolicy } from '../src/presentation/mockPolicy.js'
 
 type Config = { baseURL: string; apiKey: string; model: string; timeoutMs?: number }
 
 export function providerConfig(env: NodeJS.ProcessEnv): Config | null {
-  const grok = !!env.XAI_API_KEY
-  const apiKey = env.XAI_API_KEY || env.OPENAI_API_KEY
-  const model = env.MARKET_AI_MODEL || (grok ? grokPreset.model : '')
+  const grok = !!env[grokIntegration.keyEnv]?.trim()
+  const apiKey = env[grokIntegration.keyEnv]?.trim() || env.OPENAI_API_KEY?.trim()
+  const model = env[grokIntegration.modelEnv]?.trim() || (grok ? grokPreset.model : '')
   if (!apiKey || !model) return null
-  return { apiKey, model, baseURL: env.MARKET_AI_BASE_URL || (grok ? grokPreset.baseURL : 'https://api.openai.com/v1') }
+  return { apiKey, model, baseURL: env[grokIntegration.baseURLEnv]?.trim() || (grok ? grokPreset.baseURL : 'https://api.openai.com/v1') }
 }
 
 async function boundedJSON(response: Response): Promise<unknown> {
@@ -165,6 +161,7 @@ export function fetchPolicy(config: Config, fetcher: typeof fetch = fetch): Poli
               'BUY_NOW or SELL_NOW: assetId, qty (1-10), optional priceLimit.',
               'LIST_ITEMS: assetId, qty (1-10), price. CANCEL_LISTING: assetId, orderId.',
               'BARTER: offerId, offerRevision. SET_SUPPLY_STRATEGY: strategy.',
+              'SET_REST: resting boolean. Use sellable counts for listings and sales.',
               'Use only shown asset IDs, contact IDs and owned orders.',
               'Supply strategies: bulk_scavenger, balanced_runner, high_value_hunter.',
             ].join(' '),

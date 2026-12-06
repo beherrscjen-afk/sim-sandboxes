@@ -1,6 +1,6 @@
 import { catalog } from './catalog.js'
 import {
-  INITIAL_CASH, INITIAL_STOCK, LISTING_LIMIT, NPC_COUNT, keyedSeed, makeRandom, recoveryPrice, supplyStrategies,
+  INITIAL_CASH, INITIAL_STOCK, LISTING_LIMIT, NPC_COUNT, keyedSeed, makeRandom, recoveryPrice,
   type BarterId, type BarterRecipe, type SupplyStrategy,
 } from './rules.js'
 
@@ -11,6 +11,7 @@ export type NpcState = {
   strategy: SupplyStrategy
   nextTick: number
   randomState: number
+  restPreference: boolean
   /** Blended cash paid for a purchase. A zero entry uses the default reference cost. */
   cost: number[]
 }
@@ -20,6 +21,7 @@ export type NpcMarket = Readonly<{
   bid: number | null
   lastTrade: number | null
   participantBid?: number | null
+  officialPrice?: number
 }>
 export type NpcOrder = Readonly<{ asset: number; side: 'buy' | 'sell'; price: number; qty: number; id: number; tick: number }>
 export type NpcOffer = Readonly<{ id: BarterId; remaining: number; recipe: BarterRecipe }>
@@ -28,6 +30,7 @@ export type NpcView = Readonly<{
   cash: number
   stock: readonly number[]
   held: readonly number[]
+  sellable?: readonly number[]
   capacity: number
   taxBps: number
   markets: readonly NpcMarket[]
@@ -59,11 +62,13 @@ export function createNpcStates(seed: number, count = NPC_COUNT): NpcState[] {
     const random = makeRandom(randomState)
     const profile = index >= activeCount ? 'careless'
       : (['volume_seller', 'barter_trader', 'stockpiler', 'bargain_hunter'] as const)[index % 4]
-    const preferred: SupplyStrategy = profile === 'volume_seller' ? 'bulk_scavenger'
-      : profile === 'barter_trader' ? 'balanced_runner'
-      : profile === 'stockpiler' ? 'high_value_hunter'
-      : supplyStrategies[random(supplyStrategies.length)]
-    return { id, profile, strategy: preferred, nextTick: 1 + random(cadence[profile][1]), randomState, cost: catalog.map(() => 0) }
+    const supplyRoll = random(100)
+    const preferred: SupplyStrategy = supplyRoll < 72 ? 'bulk_scavenger'
+      : supplyRoll < 96 ? 'balanced_runner' : 'high_value_hunter'
+    return {
+      id, profile, strategy: preferred, nextTick: 1 + random(cadence[profile][1]), randomState,
+      restPreference: index % 8 === 2, cost: catalog.map(() => 0),
+    }
   })
 }
 
@@ -110,7 +115,7 @@ const cashCost = (price: number, taxBps: number) => price + Math.ceil(price * ta
 const stockCost = (state: NpcState, asset: number) => state.cost[asset] || pct(catalog[asset].referencePrice, 84)
 
 function quoteAnchor(market: NpcMarket, asset: number) {
-  const ref = catalog[asset].referencePrice
+  const ref = market.officialPrice ?? catalog[asset].referencePrice
   // Ignore one-off extremes, including unusually cheap player listings.
   return [market.cleanAsk, market.lastTrade].find((p) => p !== null && p >= pct(ref, 80) && p <= pct(ref, 140)) ?? ref
 }
@@ -121,11 +126,18 @@ function barterDecision(state: NpcState, view: NpcView, offset: number): NpcTrad
     const { inputs, output, cashFee } = offer.recipe
     if (!offer.remaining || cashFee > view.cash) continue
     const outputMarket = view.markets[output]
-    const proceeds = pct(quoteAnchor(outputMarket, output), 97)
+    const proceeds = pct(outputMarket.participantBid ?? quoteAnchor(outputMarket, output), 98)
     const cost = inputs.reduce((sum, count, asset) => {
       const price = view.markets[asset].ask ?? catalog[asset].referencePrice
       const held = Math.min(count, view.stock[asset])
-      return sum + held * stockCost(state, asset) + (count - held) * cashCost(price, view.taxBps)
+      const currentBid = view.markets[asset].participantBid
+      const reserve = state.restPreference ? 0 : asset === 1 ? 2 : asset < 4 ? 1 : 0
+      const opportunityCost = currentBid === null || currentBid === undefined
+        ? stockCost(state, asset)
+        : Math.max(stockCost(state, asset), pct(currentBid, 98))
+      const neededForPreparation = Math.min(held, Math.max(0, reserve + held - view.stock[asset]))
+      return sum + held * opportunityCost + neededForPreparation * Math.max(0, price - opportunityCost) +
+        (count - held) * cashCost(price, view.taxBps)
     }, cashFee)
     if (cost > proceeds && (cost > pct(proceeds, 105) || view.stock.reduce((sum, n) => sum + n, 0) < view.capacity * 0.8)) continue
     if (inputs.every((qty, i) => view.stock[i] >= qty)) return { type: 'barter', id: offer.id }
@@ -146,8 +158,9 @@ export function decideNpc(state: NpcState, view: NpcView): NpcDecision | null {
   const turn = random(100)
   if (turn < 22) return null
   const owned = view.stock.reduce((sum, n, i) => sum + n + view.held[i], 0)
+  const sellable = view.sellable ?? view.stock
   const buyingRoom = view.capacity - owned
-  const pressured = buyingRoom < 6
+  const pressured = buyingRoom < 6 || (view.cash > 0 && view.cash < 8_000)
   const stale = view.orders.find((order) => {
     const age = view.tick - order.tick
     if (age < NPC_MIN_LISTING_AGE) return false
@@ -167,12 +180,14 @@ export function decideNpc(state: NpcState, view: NpcView): NpcDecision | null {
   const commodityOffset = random(catalog.length)
   // A nearly full trader sometimes accepts the public clearing price to make
   // room for the next drop. Cap the clearance lot and require an actual bid.
-  if (buyingRoom <= 3 && turn >= 84) {
+  if ((buyingRoom <= 3 || (view.cash <= 8_000 && owned > 13)) && turn >= 68) {
     for (let o = 0; o < catalog.length; o++) {
       const asset = (commodityOffset + o) % catalog.length
-      const price = recoveryPrice(asset)
-      if (view.stock[asset] && view.markets[asset].bid === price) {
-        const qty = Math.min(view.stock[asset], catalog[asset].tier === 3 || state.profile === 'careless' ? 1 : 3)
+      const price = view.markets[asset].bid
+      const reserve = !state.restPreference && asset < 4 ? (asset === 1 ? 2 : 1) : 0
+      const excess = Math.min(sellable[asset], view.stock[asset] - reserve)
+      if (excess > 0 && price !== null && price >= recoveryPrice(asset)) {
+        const qty = Math.min(excess, catalog[asset].tier === 3 || state.profile === 'careless' ? 1 : 3)
         return { type: 'sell', asset, price, qty }
       }
     }
@@ -182,20 +197,25 @@ export function decideNpc(state: NpcState, view: NpcView): NpcDecision | null {
     // position keeps room for new supplies and prevents unlimited recycling.
     for (let o = 0; o < catalog.length; o++) {
       const asset = (commodityOffset + o) % catalog.length
-      const { referencePrice: ref, tier } = catalog[asset]
+      const market = view.markets[asset]
+      const ref = market.officialPrice ?? catalog[asset].referencePrice
+      const { tier } = catalog[asset]
       const itemPosition = view.stock[asset] + view.held[asset]
       if (itemPosition >= (tier === 1 ? 10 : tier === 2 ? 5 : 2)) continue
       if (view.orders.some((order) => order.asset === asset && order.side === 'buy')) continue
-      const market = view.markets[asset]
       const ownAskIsBest = view.orders.some((order) => order.asset === asset && order.side === 'sell' && order.price === market.ask)
-      const ceiling = pct(ref, (state.profile === 'barter_trader' ? 97 : 94) + random(7))
+      const needed = asset < 5 && view.stock[asset] <= (asset < 3 ? 1 : 0)
+      const speculative = asset >= 4 && state.profile === 'stockpiler'
+      const ceiling = pct(ref, needed ? 103 + random(12) : speculative ? 94 + random(12)
+        : (state.profile === 'barter_trader' ? 94 : 91) + random(11))
       const qty = tier === 3 ? 1 : 1 + random(2)
       if (market.ask !== null && !ownAskIsBest && market.ask <= ceiling &&
           cashCost(market.ask, view.taxBps) <= view.cash) {
         return { type: 'buy', asset, price: market.ask, qty: Math.min(qty, Math.floor(view.cash / cashCost(market.ask, view.taxBps))) }
       }
       if (view.orders.length >= LISTING_LIMIT || turn >= 54) continue
-      const nextBid = Math.min(ceiling, market.ask === null ? ceiling : market.ask - Math.max(1, pct(ref, 1)))
+      const passiveCeiling = needed ? ceiling : Math.min(ceiling, pct(ref, 92 + random(6)))
+      const nextBid = Math.min(passiveCeiling, market.ask === null ? passiveCeiling : market.ask - Math.max(1, pct(ref, 1)))
       if (nextBid > 0 && nextBid >= pct(ref, 87) && cashCost(nextBid, view.taxBps) <= view.cash)
         return { type: 'bid', asset, price: nextBid, qty: 1 }
     }
@@ -203,15 +223,21 @@ export function decideNpc(state: NpcState, view: NpcView): NpcDecision | null {
 
   for (let o = 0; o < catalog.length; o++) {
     const asset = (commodityOffset + o) % catalog.length
-    if (!view.stock[asset] || view.orders.some((order) => order.asset === asset && order.side === 'sell')) continue
+    if (!sellable[asset] || view.orders.some((order) => order.asset === asset && order.side === 'sell')) continue
     const market = view.markets[asset]
-    const { referencePrice: ref, tier } = catalog[asset]
+    const ref = market.officialPrice ?? catalog[asset].referencePrice
+    const { tier } = catalog[asset]
     const anchor = quoteAnchor(market, asset)
+    const reserve = view.sellable && !state.restPreference && asset < 4 ? (asset === 1 ? 2 : 1) : 0
+    const quantityAboveReserve = Math.min(sellable[asset], view.stock[asset] - reserve)
+    if (quantityAboveReserve <= 0) continue
     const usefulInput = state.profile === 'barter_trader' && view.offers.some((offer) =>
       offer.remaining > 0 && offer.recipe.inputs[asset] >= view.stock[asset])
     if (!pressured && usefulInput) continue
-    const sellerFloor = pressured ? pct(ref, 86) : Math.max(pct(ref, 90), pct(stockCost(state, asset), 103))
-    const qty = Math.min(view.stock[asset], tier === 3 || state.profile === 'careless' ? 1 : 1 + random(pressured ? 5 : 3))
+    const excess = quantityAboveReserve >= (tier === 1 ? 4 : tier === 2 ? 2 : 1)
+    const cashSale = view.sellable && excess && (pressured || (asset >= 4 && turn < 55))
+    const sellerFloor = cashSale ? pct(ref, 88) : pressured ? pct(ref, 86) : Math.max(pct(ref, 90), pct(stockCost(state, asset), 103))
+    const qty = Math.min(quantityAboveReserve, tier === 3 || state.profile === 'careless' ? 1 : 1 + random(pressured ? 5 : 3))
     if (market.bid !== null && market.bid >= sellerFloor && (pressured || turn < 52 || market.bid >= anchor))
       return { type: 'sell', asset, price: sellerFloor, qty }
     if (view.orders.length >= LISTING_LIMIT) return null
@@ -220,6 +246,7 @@ export function decideNpc(state: NpcState, view: NpcView): NpcDecision | null {
       return { type: 'list', asset, price, qty: 1, offAnchor: true }
     }
     let price = anchor - (random(100) < 19 ? Math.max(1, Math.floor(anchor * 3 / 1000)) : 0)
+    if (cashSale) price = Math.min(price, pct(ref, 96))
     // A resting sell sits above the bid. A sale into bids uses the explicit branch above.
     price = Math.max(price, sellerFloor, (market.bid ?? 0) + 1)
     return { type: 'list', asset, qty, price, offAnchor: false }

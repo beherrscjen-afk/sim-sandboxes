@@ -13,6 +13,7 @@ type ItemData = {
   height: number
   rotated: boolean
   revision: number
+  sellableAtTick: number
 }
 
 export type ItemPlacement = Readonly<ItemData & (
@@ -158,11 +159,12 @@ export class Warehouse {
     return this.items.get(id)
   }
 
-  itemsFor(asset: number, qty: number) {
+  itemsFor(asset: number, qty: number, eligibleAt?: number) {
     if (!catalog[asset] || !nonnegative(asset) || !nonnegative(qty) || qty === 0) return []
     const result: number[] = []
     for (const item of this.items.values()) {
       if (item.zone !== 'warehouse' || item.assetId !== catalog[asset].id) continue
+      if (eligibleAt !== undefined && item.sellableAtTick > eligibleAt) continue
       result.push(item.instanceId)
       if (result.length === qty) break
     }
@@ -177,13 +179,29 @@ export class Warehouse {
     return grid
   }
 
-  add(asset: number, qty: number) {
+  add(asset: number, qty: number, sellableAtTick = 0) {
     if (!nonnegative(asset) || asset >= catalog.length) return false
-    return this.addBatch(catalog.map((_, index) => index === asset ? qty : 0))
+    return this.addBatch(catalog.map((_, index) => index === asset ? qty : 0), sellableAtTick)
   }
 
-  addBatch(counts: readonly number[]) {
-    if (counts.length !== catalog.length) return false
+  fitCount(asset: number, limit: number) {
+    const item = catalog[asset]
+    if (!item || !nonnegative(limit)) return 0
+    const used = this.usage()
+    const room = this.capacity - used.warehouse - used.backpack - used.listed
+    const available = Math.min(limit, Math.floor(room / area(item)), Number.MAX_SAFE_INTEGER - this.lastInstanceId)
+    if (available === 0) return 0
+    const grid = this.grid('warehouse')
+    for (let count = 0; count < available; count++) {
+      const location = grid.nextLocation(item, 'warehouse')
+      if (!location) return count
+      grid.mark(location)
+    }
+    return available
+  }
+
+  addBatch(counts: readonly number[], sellableAtTick = 0) {
+    if (counts.length !== catalog.length || !nonnegative(sellableAtTick)) return false
     const incoming: Commodity[] = []
     for (const [asset, item] of catalog.entries()) {
       const qty = counts[asset]
@@ -202,7 +220,7 @@ export class Warehouse {
       if (!location) return false
       grid.mark(location)
       placed.push(Object.freeze({
-        instanceId: this.lastInstanceId + placed.length + 1, assetId: item.id, revision: 0, ...location,
+        instanceId: this.lastInstanceId + placed.length + 1, assetId: item.id, revision: 0, sellableAtTick, ...location,
       }))
     }
     this.lastInstanceId += placed.length
@@ -230,11 +248,36 @@ export class Warehouse {
     return next
   }
 
-  take(asset: number, qty: number) {
+  take(asset: number, qty: number, eligibleAt = 0) {
     if (!nonnegative(qty) || !nonnegative(asset) || asset >= catalog.length) return false
     if (qty === 0) return true
-    const matching = this.itemsFor(asset, qty)
+    const matching = this.itemsFor(asset, qty, eligibleAt)
     return matching.length === qty && this.removeGrid(matching)
+  }
+
+  availableForOperations(asset: number, includeBackpack = true) {
+    let qty = 0
+    const id = catalog[asset]?.id
+    for (const item of this.items.values()) {
+      if (item.assetId === id && (item.zone === 'warehouse' || (includeBackpack && item.zone === 'backpack'))) qty++
+    }
+    return qty
+  }
+
+  consumeForOperations(asset: number, qty: number, tick: number, includeBackpack = true) {
+    if (!catalog[asset] || !nonnegative(qty) || !nonnegative(tick)) return false
+    if (!qty) return true
+    const marked: ItemPlacement[] = []
+    const ordinary: ItemPlacement[] = []
+    for (const item of this.items.values()) {
+      if (item.assetId !== catalog[asset].id || !(item.zone === 'warehouse' || (includeBackpack && item.zone === 'backpack'))) continue
+      if (item.sellableAtTick > tick) marked.push(item)
+      else ordinary.push(item)
+    }
+    if (marked.length + ordinary.length < qty) return false
+    marked.sort((a, b) => a.sellableAtTick - b.sellableAtTick || a.instanceId - b.instanceId)
+    for (const item of marked.concat(ordinary).slice(0, qty)) this.items.delete(item.instanceId)
+    return true
   }
 
   removeGrid(ids: readonly number[]) {
@@ -244,8 +287,8 @@ export class Warehouse {
     return true
   }
 
-  list(ids: readonly number[]) {
-    const items = this.selected(ids, (item) => item.zone === 'warehouse')
+  list(ids: readonly number[], tick = 0) {
+    const items = this.selected(ids, (item) => item.zone === 'warehouse' && item.sellableAtTick <= tick)
     if (!items) return false
     for (const item of items) this.replace(item, { zone: 'listed', x: null, y: null })
     return true
@@ -356,7 +399,7 @@ export class Warehouse {
     return { ...this.snapshot(), lastInstanceId: this.lastInstanceId }
   }
 
-  audit(free: readonly number[], held: readonly number[]) {
+  audit(free: readonly number[], held: readonly number[], tick = Number.MAX_SAFE_INTEGER) {
     if (free.length !== catalog.length || held.length !== catalog.length) throw new Error('Invalid inventory dimensions')
     const freeCounts = catalog.map(() => 0)
     const listedCounts = catalog.map(() => 0)
@@ -366,12 +409,12 @@ export class Warehouse {
     for (const [id, item] of this.items) {
       const asset = assetIndex(item.assetId)
       if (asset < 0 || id !== item.instanceId || !nonnegative(id) || id < 1 || id > this.lastInstanceId ||
-          !nonnegative(item.revision)) throw new Error('Invalid item instance')
+          !nonnegative(item.revision) || !nonnegative(item.sellableAtTick)) throw new Error('Invalid item instance')
       const size = itemSize(catalog[asset], item.rotated)
       if (item.width !== size.width || item.height !== size.height) throw new Error('Invalid item dimensions')
       used += area(item)
       if (item.zone === 'listed') {
-        if (item.x !== null || item.y !== null) throw new Error('Listed item occupies a physical grid')
+        if (item.x !== null || item.y !== null || item.sellableAtTick > tick) throw new Error('Invalid listed item')
         listedCounts[asset]++
       } else {
         const grid = item.zone === 'warehouse' ? mainGrid : backpackGrid

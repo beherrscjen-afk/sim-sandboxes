@@ -8,6 +8,7 @@ import {
   type SessionOptions, type SnapshotV1, type WorldEvent,
 } from '../protocol/v1.js'
 import type { Speed } from './types.js'
+import { depthBandWidth, priceBands } from './depthBands.js'
 
 const EVENT_CAP = 2048
 const SEGMENT_TICKS = 250
@@ -33,7 +34,7 @@ function freeze<T>(value: T): T {
 type ReceiptCache = { latest: number; receipts: Map<number, { key: string; value: CommandReceiptV1 }> }
 const receiptCache = (): ReceiptCache => ({ latest: 0, receipts: new Map() })
 const controls = new Set(['TRIGGER_EVENT','SET_TAX','REFRESH_CONTACT'])
-const companionActions = new Set(['BUY_NOW','SELL_NOW','LIST_ITEMS','CANCEL_LISTING','BARTER','SET_SUPPLY_STRATEGY'])
+const companionActions = new Set(['BUY_NOW','SELL_NOW','LIST_ITEMS','CANCEL_LISTING','BARTER','SET_SUPPLY_STRATEGY','SET_REST'])
 
 export class MarketSession {
   readonly runId: number
@@ -49,6 +50,7 @@ export class MarketSession {
   private readonly events = new Array<EventV1>(EVENT_CAP)
   private readonly caches = { player: receiptCache(), ai: receiptCache() }
   private cached?: SnapshotV1
+  private readonly bandCache: { bookVersion: number; reference: number; rows: ReturnType<typeof priceBands> }[] = []
   private segmentIndex = 0
   private segmentStart: CheckpointV1
   private segments: ReplaySegmentV1[] = []
@@ -158,15 +160,32 @@ export class MarketSession {
   }
 
   batch() { if (this.running) this.advance(1) }
-  audit() { this.world.audit() }
+  audit() { this.world.audit(this.tick) }
+  standings() { return freeze(this.world.standings(this.tick)) }
+
+  previewListing(assetId: unknown, qty: number, price: number) {
+    const asset = commodityIds.findIndex(id => id === assetId)
+    if (asset < 0 || !integer(qty, 1, 10) || !integer(price, 1, 1_000_000)) return null
+    return freeze(this.world.previewListing(asset, qty, price))
+  }
 
   snapshot(): SnapshotV1 {
     if (this.cached?.revision === this.revision) return this.cached
     const w = this.world
     const a = w.ledger.account('system_recovery')
-    const markets = Object.fromEntries(commodityIds.map((id, i) => [id, {
-      ...w.marketStats[i], bids: w.books[i].depth('buy'), asks: w.books[i].depth('sell'),
-    }])) as Record<string, SnapshotV1['markets'][keyof SnapshotV1['markets']]>
+    const markets = Object.fromEntries(commodityIds.map((id, i) => {
+      const book = w.books[i], reference = w.official.prices[i], width = depthBandWidth(catalog[i].referencePrice)
+      let cached = this.bandCache[i]
+      if (cached?.bookVersion !== book.version || cached.reference !== reference) {
+        cached = { bookVersion: book.version, reference, rows: priceBands(book, width, reference, PLAYER) }
+        this.bandCache[i] = cached
+      }
+      const quote = w.previewListing(i, 1, 1)
+      return [id, { ...w.marketStats[i], bids: book.depth('buy'), asks: book.depth('sell'),
+        officialPrice: reference, referenceRevision: w.official.revisions[i],
+        minListingPrice: quote.minListingPrice, maxListingPrice: quote.maxListingPrice,
+        depthBandWidth: width, depthBands: cached.rows }]
+    })) as Record<string, SnapshotV1['markets'][keyof SnapshotV1['markets']]>
     this.cached = freeze<SnapshotV1>({
       schemaVersion: 1, rulesVersion: RULES_VERSION, runId: this.runId, revision: this.revision, tick: this.tick,
       lastEventSeq: this.eventSeq, mode: this.options.mode, seed: this.seed, running: this.running, speed: this.speed,
@@ -174,10 +193,12 @@ export class MarketSession {
       ended: this.ended, manualEventsTriggered: w.manualEventsTriggered, catalog,
       player: { ...w.actor(PLAYER, this.tick), warehouse: w.warehouse.snapshot() },
       ai: this.options.ai ? w.actor(AI, this.tick) : null,
-      contacts: w.contactSnapshots(this.tick), leaderboard: w.leaderboard(), markets: markets as SnapshotV1['markets'],
-      economy: { money: w.ledger.money, taxes: w.ledger.taxes, taxPool: w.ledger.taxPool, publicCash: a.cash + a.locked,
-        baseTaxBps: w.baseTaxBps, taxBps: w.taxBps, produced: quantities(w.ledger.produced), consumed: quantities(w.ledger.consumed) },
+      contacts: w.contactSnapshots(this.tick), leaderboard: w.leaderboard(this.tick), markets: markets as SnapshotV1['markets'],
+      economy: { money: w.ledger.money, taxes: w.ledger.taxes, taxPool: w.ledger.taxPool, publicCash: a.cash + a.locked + w.ledger.account('system_sealed').cash + w.ledger.taxPool,
+        baseTaxBps: w.baseTaxBps, taxBps: w.taxBps, produced: quantities(w.ledger.produced), consumed: quantities(w.ledger.consumed),
+        ...w.publicState() },
       activeEvents: [...w.activeEvents.values()], stats: { ...w.stats, barters: { ...w.stats.barters } },
+      eventReadyAt: w.eventReadyAt(),
     })
     return this.cached
   }
@@ -210,7 +231,7 @@ export class MarketSession {
     return freeze({
       schemaVersion: 1, engineVersion: ENGINE_VERSION, rulesVersion: RULES_VERSION, options: this.options,
       manualEventsTriggered: this.world.manualEventsTriggered, segments: [...this.segments, tail], final,
-      result: this.ended ? this.world.leaderboard().player : null,
+      result: this.ended ? this.world.leaderboard(this.tick).player : null,
     })
   }
 }

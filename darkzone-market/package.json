@@ -1,6 +1,6 @@
 {
   "name": "darkzone-market",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "exports": "./dist/index.js",
@@ -10,10 +10,11 @@
     "check:engine": "tsc -p tsconfig.engine.json",
     "test": "node tools/clean.mjs tests && tsc -p tsconfig.test.json && node --test .test-dist/tests/*.test.js",
     "test:replay": "tsc -p tsconfig.test.json && node --test .test-dist/tests/replay.test.js",
-    "test:scenarios": "tsc -p tsconfig.test.json && node --test .test-dist/tests/scenarios.test.js .test-dist/tests/rules.test.js",
+    "test:scenarios": "tsc -p tsconfig.test.json && node --test .test-dist/tests/scenarios.test.js .test-dist/tests/rules.test.js .test-dist/tests/m3Scenarios.test.js",
     "test:stress": "tsc -p tsconfig.test.json && node --test .test-dist/tests/stress.test.js",
     "cli:report": "tsc -p tsconfig.cli.json && node .cli-dist/tools/cli.js report",
     "cli:play": "tsc -p tsconfig.cli.json && node .cli-dist/tools/cli.js play",
+    "cli:benchmark": "tsc -p tsconfig.cli.json && node .cli-dist/tools/benchmark.js",
     "build": "node tools/clean.mjs build && tsc -p tsconfig.build.json && tsc -p tsconfig.cli.json"
   },
   "devDependencies": { "@types/node": "24.10.0", "typescript": "5.9.3" }

@@ -148,6 +148,15 @@ export class Ledger {
     return true
   }
 
+  transferCash(from: string, to: string, amount: number) {
+    const debit = this.account(from)
+    const credit = this.account(to)
+    if (!natural(amount) || amount > debit.cash) return false
+    debit.cash -= amount
+    credit.cash += amount
+    return true
+  }
+
   // Retire a complete tranche using free agent cash only. Preflight keeps a rejected
   // contraction atomic. Per-account shares are proportional, with integer remainders.
   retire(owners: readonly string[], amount: number) {

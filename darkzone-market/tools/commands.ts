@@ -28,7 +28,8 @@ const help = {
   resume: ['resume', '继续'],
   step: ['step', '单步'],
   advance: ['advance <ticks>', '快进 <回合数>'],
-  speed: ['speed <1|2|4>', '倍速 <1|2|4>'],
+  speed: ['speed <0.5|1|1.5|2|5>', '倍速 <0.5|1|1.5|2|5>'],
+  rest: ['rest <on|off>', '休战 <开启|关闭>'],
   lang: ['lang <en|zh>', '语言 <en|zh>'],
   replay: ['replay <new file path>', '导出 <新文件路径>'],
   quit: ['quit', '退出'],
@@ -177,10 +178,13 @@ export function parseInstruction(line: string, snapshot: SnapshotV1): Instructio
       return args.length === 1 && bps !== undefined ? publicAction({ type: 'SET_TAX', payload: { bps } }) : invalid
     }
     case 'speed': {
-      const speed = integer(a, 1)
-      return args.length === 1 && (speed === 1 || speed === 2 || speed === 4)
+      const speed = /^(?:0\.5|1|1\.5|2|5)$/.test(a ?? '') ? Number(a) : null
+      return args.length === 1 && (speed === 0.5 || speed === 1 || speed === 1.5 || speed === 2 || speed === 5)
         ? publicAction({ type: 'SET_SPEED', payload: { speed } }) : invalid
     }
+    case 'rest':
+      return args.length === 1 && ['on', 'off', '开启', '关闭'].includes(a)
+        ? publicAction({ type: 'SET_REST', payload: { resting: a === 'on' || a === '开启' } }) : invalid
     case 'pause':
     case 'resume':
     case 'step':

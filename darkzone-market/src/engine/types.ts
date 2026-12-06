@@ -8,4 +8,4 @@ export type Receipt = { ok: boolean; filled: number; remaining: number; reason: 
 export type Trade = { tick: number; side: Side; price: number; qty: number; previousPrice: number;
   makerOrderId: number; takerOrderId: number | null; buyer: string; seller: string; buyTax: number; sellTax: number }
 export type Level = { price: number; qty: number }
-export type Speed = 1 | 2 | 4
+export type Speed = 0.5 | 1 | 1.5 | 2 | 5

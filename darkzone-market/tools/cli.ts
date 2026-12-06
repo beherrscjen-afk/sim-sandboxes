@@ -2,8 +2,8 @@ import { createInterface } from 'node:readline'
 import { writeFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { MarketSession, type EventV1, type Mode } from '../src/index.js'
-import { dictionaries, isLanguage, type Language } from '../src/presentation/index.js'
-import { aiDecisionInterval, fetchPolicy, mockPolicy, providerConfig, type Policy } from './ai.js'
+import { dictionaries, grokIntegration, isLanguage, type Language } from '../src/presentation/index.js'
+import { aiDecisionInterval, fetchPolicy, mockPolicy, providerConfig, type AIAction, type Policy } from './ai.js'
 import { helpText, parseInstruction } from './commands.js'
 import { contactsText, eventText, leaderboardText, marketText, ordersText, receiptText, reportText, statusText, warehouseText } from './render.js'
 
@@ -88,7 +88,7 @@ async function play(run: MarketSession, options: Options, policy?: Policy) {
     if (snapshot.ended || snapshot.tick - lastSample < aiDecisionInterval) return
     lastSample = snapshot.tick
     inFlight = true
-    const dispatch = (action: ReturnType<typeof mockPolicy>) => {
+    const dispatch = (action: AIAction | null) => {
       const now = run.snapshot()
       if (!closed && action && !now.ended && now.tick - snapshot.tick < aiDecisionInterval)
         run.dispatchAI({ schemaVersion: 1, runId: run.runId, commandId: ++aiCommandId, ...action })
@@ -202,8 +202,10 @@ export async function main(argv: readonly string[]) {
   if (options.ai === 'live') {
     try {
       const config = providerConfig(process.env)
-      if (!config) throw new Error('Provider not configured')
-      policy = fetchPolicy(config)
+      if (!config) {
+        console.log(grokIntegration.labels[lang].mock)
+        policy = mockPolicy
+      } else policy = fetchPolicy(config)
     } catch {
       console.error(dictionaries[lang].labels.aiConfig)
       return 2

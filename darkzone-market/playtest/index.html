@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>暗区跑商市场</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><h1 data-text="title">暗区跑商市场</h1><span data-text="subtitle">本地试玩台</span></div>
+    <div class="session-tools">
+      <label><span data-text="mode"></span><select id="mode"><option value="sandbox" data-text="sandbox"></option><option value="challenge" data-text="challenge"></option></select></label>
+      <label><span data-text="seed"></span><input id="seed" type="number" value="42" min="0" max="4294967295" step="1"></label>
+      <button type="button" id="restart" data-text="newRun"></button>
+      <button type="button" id="language" aria-label="English">EN</button>
+    </div>
+  </header>
+  <main>
+    <section class="panel grok-panel" aria-labelledby="grok-heading">
+      <div><h2 id="grok-heading"></h2><p id="grok-mode"></p></div>
+      <p id="grok-config"></p>
+      <p id="grok-note" data-text="grokNote"></p>
+      <label><input type="checkbox" id="mock-ai"><span data-text="grokMockOption"></span></label>
+      <p id="grok-status"></p>
+    </section>
+    <section class="statusbar" id="statusbar">
+      <div class="status-data" id="status-data"></div>
+      <div class="clock-controls">
+        <button type="button" id="toggle" class="button-strong"></button>
+        <button type="button" id="step" data-text="step"></button>
+        <label><span data-text="speed"></span><select id="speed" aria-label="速度">
+          <option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="5">5×</option>
+        </select></label>
+      </div>
+    </section>
+    <div id="receipt" class="receipt" role="status" aria-live="polite"></div>
+    <div class="workspace">
+      <div class="column">
+        <section class="panel">
+          <div class="panel-title"><h2 data-text="market"></h2><span data-text="priceHelp"></span></div>
+          <div class="table-wrap"><table id="market-table"><thead>
+            <tr><th data-text="goods"></th><th data-text="official"></th><th data-text="ask"></th><th data-text="bid"></th><th data-text="priceBand"></th><th data-text="last"></th></tr>
+          </thead><tbody id="market-rows"></tbody></table></div>
+          <div class="signal-strip" id="market-detail"></div>
+          <details id="depth-panel" class="depth-panel">
+            <summary id="depth-heading"></summary>
+            <div class="table-wrap depth-scroll"><table><thead id="depth-header"></thead><tbody id="depth-rows"></tbody></table></div>
+          </details>
+          <div class="trade-controls">
+            <label><span data-text="qty"></span><input id="qty" type="number" min="1" max="10" value="1" step="1"></label>
+            <label><span data-text="price"></span><input id="price" type="number" min="1" value="500" step="1"></label>
+            <button type="button" id="best-price" data-text="copyAsk"></button>
+            <button type="button" id="buy" class="button-strong" data-text="buy"></button>
+            <button type="button" id="sell" data-text="sell"></button>
+            <button type="button" id="list" data-text="list"></button>
+          </div>
+          <div class="fees" id="fees" aria-live="polite"></div>
+        </section>
+        <section class="panel">
+          <div class="panel-title"><h2 data-text="orders"></h2></div>
+          <div id="orders" class="records"></div>
+        </section>
+        <section class="panel">
+          <div class="panel-title"><h2 data-text="contacts"></h2><span data-text="contactsHint"></span></div>
+          <div id="contacts" class="contacts"></div>
+        </section>
+      </div>
+      <div class="column">
+        <section class="panel">
+          <div class="panel-title"><h2 data-text="warehouse"></h2><span id="capacity"></span></div>
+          <div class="warehouse-controls">
+            <button type="button" id="rotate" data-text="rotate" disabled></button>
+            <button type="button" id="organize" data-text="organize"></button>
+            <button type="button" id="deselect" data-text="deselect"></button>
+          </div>
+          <div class="inventory-layout">
+            <div class="grid-column">
+              <h3 data-text="mainGrid"></h3>
+              <div class="grid" id="warehouse-grid" data-zone="warehouse"></div>
+            </div>
+            <div class="grid-column backpack-column">
+              <h3 data-text="backpack"></h3>
+              <div class="grid" id="backpack-grid" data-zone="backpack"></div>
+              <div class="legend"><span class="legend-marker" aria-hidden="true"></span><span data-text="marker"></span></div>
+              <p class="muted" data-text="backpackHint"></p>
+            </div>
+          </div>
+          <div id="selection" class="selected-item" aria-live="polite"></div>
+          <div id="capacity-details" class="muted capacity-details"></div>
+        </section>
+        <section class="panel">
+          <div class="panel-title"><h2 data-text="supplies"></h2><span id="supply-timer"></span></div>
+          <div class="trade-controls supplies-controls">
+            <label><span data-text="strategy"></span><select id="strategy"></select></label>
+            <button type="button" id="rest"></button>
+          </div>
+          <div id="supply-info" class="signal-strip"></div>
+        </section>
+        <section class="panel disaster-panel">
+          <div class="panel-title"><h2 data-text="disasters"></h2><span data-text="humanOnly"></span></div>
+          <div id="public-balance" class="signal-strip"></div>
+          <h3 class="state-stock-title" data-text="officialStock"></h3>
+          <div class="public-stock" id="public-stock"></div>
+          <div class="trade-controls"><label><span data-text="eventAsset"></span><select id="event-asset"></select></label></div>
+          <div class="event-buttons" id="event-buttons"></div>
+          <div class="signal-strip" id="active-events"></div>
+        </section>
+      </div>
+    </div>
+    <section class="panel log-panel">
+      <div class="panel-title"><h2 data-text="log"></h2><div class="log-actions"><button type="button" id="audit" data-text="audit"></button><button type="button" id="download" data-text="exportReplay"></button></div></div>
+      <div id="log" class="records" aria-live="off"></div>
+    </section>
+  </main>
+  <dialog id="confirmation">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2><p id="confirm-detail"></p>
+      <div class="dialog-actions"><button type="submit" value="cancel" data-text="cancel"></button><button type="submit" value="confirm" id="confirm-send" class="button-strong" data-text="confirm"></button></div>
+    </form>
+  </dialog>
+  <noscript>试玩台需要启用 JavaScript。 JavaScript is required.</noscript>
+</body>
+</html>

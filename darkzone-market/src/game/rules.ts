@@ -1,6 +1,6 @@
 import { assetIndex, catalog } from './catalog.js'
 
-export const DEFAULT_TICK_INTERVAL_MS = 4_000
+export const DEFAULT_TICK_INTERVAL_MS = 2_500
 export const CHALLENGE_TICKS = 360
 export const SUPPLY_INTERVAL = 24
 export const INITIAL_CASH = 30_000
@@ -19,18 +19,21 @@ export const supplyStrategies = ['bulk_scavenger', 'balanced_runner', 'high_valu
 export type SupplyStrategy = typeof supplyStrategies[number]
 export const barterIds = ['barter_ap_ammo', 'barter_ballistic_vest', 'barter_secret_dossier', 'special_offer'] as const
 export type BarterId = typeof barterIds[number]
-export const eventIds = ['SUPPLY_SURGE', 'SHORTAGE', 'RUSH_BUYOUT', 'TEMP_TAX'] as const
+export const eventIds = ['CAPITAL_LEVY', 'ATTRITION_SURGE', 'STATE_DUMP', 'TEMP_TAX', 'SHORTAGE'] as const
 export type EventId = typeof eventIds[number]
 export const eventDuration: Readonly<Record<EventId, number>> = Object.freeze({
-  SUPPLY_SURGE: 36,
+  CAPITAL_LEVY: 48,
+  ATTRITION_SURGE: 24,
   SHORTAGE: 48,
-  RUSH_BUYOUT: 36,
-  TEMP_TAX: 36,
+  STATE_DUMP: 36,
+  TEMP_TAX: 48,
 })
 
 const supplyRules = {
-  bulk_scavenger: { min: 4, max: 8, weights: [3500, 3900, 1911, 390, 240, 55, 4] },
-  balanced_runner: { min: 2, max: 4, weights: [2300, 2500, 2140, 1350, 1200, 450, 60] },
+  // Weight basic preparation stock heavily. Ammo converts directly into market
+  // demand downstream; an economy shipping mostly expensive goods stalls on basics.
+  bulk_scavenger: { min: 4, max: 8, weights: [2719, 3344, 2873, 838, 210, 14, 2] },
+  balanced_runner: { min: 2, max: 4, weights: [1007, 2140, 2345, 3898, 565, 35, 10] },
   high_value_hunter: { min: 1, max: 2, weights: [1200, 1100, 1000, 2400, 1900, 2100, 300] },
 } satisfies Record<SupplyStrategy, { min: number; max: number; weights: number[] }>
 
@@ -64,7 +67,9 @@ export function drawSupply(seed: number, actorId: string, cycle: number, strateg
   const surge = (asset: number) => market.surgeAsset === asset || market.surgeAssets?.includes(asset)
   const random = makeRandom(keyedSeed(seed, actorId, cycle))
   const { min, max, weights } = supplyRules[strategy]
-  const count = min + random(max - min + 1)
+  // The basic loadout has a heavier low-end tail while keeping its 4–8 range.
+  const sampled = min + random(max - min + 1)
+  const count = strategy === 'bulk_scavenger' && random(100) < 30 ? min : sampled
   const result = weights.map(() => 0)
   const total = weights.reduce((sum, weight, asset) => sum + (shortage(asset) ? 0 : weight), 0)
   for (let item = 0; item < count && total > 0; item++) {
