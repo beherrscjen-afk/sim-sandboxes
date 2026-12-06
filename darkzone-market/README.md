@@ -43,6 +43,20 @@ The player warehouse is a two-dimensional grid with rotatable items. The staging
 
 New listings must fall in the current range and pay an upfront fee. Quotes above the reference price can reach progressively more expensive fee brackets. Existing listings keep their price and tax treatment when the reference moves.
 
+## Web frontend (`web/`)
+
+The official tactical web terminal lives in [`web/`](web/), built with Vite, React, and TypeScript directly against the compiled [`dist/index.js`](dist/index.js) and [`dist/index.d.ts`](dist/index.d.ts) contract.
+
+```sh
+npm ci
+npm run build
+cd web
+npm ci
+npm run dev
+```
+
+For production static output configured for GitHub Pages (`/sim-sandboxes/`), run `npm run build` inside `web/` (or `npm run preview` to preview locally). On Windows, double-click [`web/start-web.bat`](web/start-web.bat) after building to launch the production static app locally.
+
 ## Local browser playtest
 
 After `npm ci` and `npm run build`, double-click `playtest/start-playtest.bat` on Windows. You can also run `node playtest/launch.mjs` from the project directory. The launcher uses local Node.js and opens a Chinese-first page on loopback. Repeating the launch reuses the existing service. Copying the launcher alone to the desktop will break the project-relative paths. Use a desktop shortcut that targets the project script.
