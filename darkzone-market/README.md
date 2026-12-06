@@ -1,46 +1,63 @@
 # Darkzone Market
 
-A fictional three-asset exchange built to see what happens to an order book when money, inventory and confidence change at the same time. The terminal runs entirely in the browser. I kept the engine separate from React so the same simulation can run from a test or a Node script.
+Darkzone Market is a headless trading game about buying, selling, and making room for the next supply drop. Seven fictional goods share one market. A trader can sell into an existing bid, post a listing, or save ingredients for a contact's exchange. Supplies arrive periodically and are skipped when the full drop cannot fit.
+
+Most of the market comes from 240 local traders with different budgets, stock, and shopping habits. Traders check the market at staggered intervals and often leave their orders alone. A separate recovery account buys a limited amount of stock at low prices. Its trades have a separate volume and last price so clearance sales do not overwrite the regular market close.
 
 ## Run it
 
-Use Node.js 24. From this directory:
+Use Node.js 24.
 
 ```sh
 npm ci
-npm run dev
+npm run cli:play -- --lang en
+npm run cli:report -- --lang zh --mock-ai
 ```
+
+`cli:play` starts paused in sandbox mode. Type `help`, or type the localized help command shown at launch. Inspect `market`, `warehouse`, and `contacts` before you trade. English commands accept catalog IDs such as `field_medkit` or a quoted display name such as `"Field medkit"`. Localized names work too. Switch languages during a session with `lang en` or `lang zh`.
+
+```text
+market
+warehouse
+buy field_medkit 2 550
+sell field_medkit 1
+list weapon_parts 2 790
+barter barter_ap_ammo
+organize
+advance 24
+```
+
+`--mode challenge` starts a 360-tick run using a fixed seed. Use `--seed <number>` to select a different reproducible run. In both modes, a tick is four seconds at 1× speed, and the clock also supports 2×, 4×, and paused stepping. The sandbox allows manual contact refresh. Players in either mode can trigger market events or adjust taxes. A challenge replay records whether a player triggered a manual market event.
+
+The `replay <new-path>` command writes JSON to a new file. Existing files are left alone. See [protocol.md](docs/protocol.md) for the engine, event cursor, and replay contracts.
+
+## Market rules
+
+Transactions use integer prices, quantities, and balances. The book matches at the resting order's price, then by arrival order at the same price. Each unit's tax rounds up, and a listing keeps its original tax rate. Sales fund the seller from the buyer's cash. Even system recovery draws from a finite public balance.
+
+The player warehouse is a two-dimensional grid with rotatable items. The staging backpack, warehouse, and listings share the same space allowance. A listing frees its physical grid placement, while the eventual sale frees its share of the allowance. If a cancellation cannot fit its goods back into the grid, the listing remains in place.
+
+## Optional model-controlled trader
+
+`--mock-ai` adds a local deterministic trader to either CLI. The core never makes a network request. For an opt-in live trader, configure credentials in the shell environment and use:
+
+```sh
+npm run cli:play -- --live-ai --lang en
+```
+
+The xAI preset uses `XAI_API_KEY` and `grok-4.7` at `https://api.x.ai/v1`. For other Chat Completions providers, set `OPENAI_API_KEY` and `MARKET_AI_MODEL`, and supply `MARKET_AI_BASE_URL` if your provider uses a custom base URL. Both the model and base URL are also overridable for the xAI preset. Provider availability can vary. See [xAI API pricing and endpoints](https://docs.x.ai/developers/pricing).
+
+The adapter samples at most once per 24 simulation ticks. It sends a limited market view and never includes the human player's inventory. A timeout, malformed reply, or unsupported command simply skips that turn. The engine enforces a restricted set of commands for the model trader. Event triggers, tax changes, and contact refreshes are human-only controls.
+
+## Develop
 
 ```sh
 npm run check:engine
 npm test
+npm run test:replay
+npm run test:scenarios
+npm run test:stress
 npm run build
-npm run preview
 ```
 
-The production build goes to `dist/`. Its relative asset paths also work when it is served from a repository subdirectory.
-
-## Using the terminal
-
-Click an ask to draft a buy at that price, or click a bid to draft a sell. The lightning button moves a quote one unit inside the spread when there is room. MAX includes per-unit tax for limit buys and walks the actual book for market orders. It is a preview of the available size at that moment. You still submit the order yourself.
-
-You can trade, cancel orders and adjust shocks while the simulation is paused. The terminal picks Chinese for a browser language beginning with `zh` and English otherwise. The language switch keeps your run, draft and event history in place.
-
-## How the simulation works
-
-- Orders match by price, then arrival time. Fills use the resting price. The ledger holds cash or inventory until a limit order fills or is cancelled, including the tax rate in force when it was placed. All transactions use whole currency units. Per-unit tax rounds up so splitting a fill cannot change the total tax.
-- Market makers replenish quotes, traders react to price moves, and raiders buy and consume a fixed basket for a chance at loot. Taxes cycle back to agents. The public reserve can fund a dry book for a while and can run out. The clock keeps going in that case.
-- Each macro control has four levels, including zero. Lowering money supply retires a tranche from free agent cash. If the full amount cannot be collected, the level and balances stay as they were. A tax change only affects new orders.
-- The Kelly and aggressive strategies use matched raid opportunities and outcomes in separate virtual accounts. Both start with the same funds and use the same after-tax payout model. The comparison deliberately leaves out slippage and market impact.
-
-The engine tests reconcile cash, stock and frozen balances under repeated shocks. Prices in the chart describe this fictional economy. The model is small enough to inspect and comes with no claim about real market behavior.
-
-## LLM Policy Hub
-
-The default policy is a deterministic local rule. To try a remote model, enter a full OpenAI-compatible Chat Completions URL, a model ID and an API key in the policy dialog. The endpoint needs to accept browser requests from your deployment. Use HTTPS or a loopback HTTP address for a local test.
-
-You can copy `.env.example` to `.env.local` for optional endpoint and model defaults. Those values are visible in the browser bundle. Enter the key in the running app, where it stays in memory. Leave the form without a key to keep the local policy.
-
-The adapter sends prices, inflation and liquidity at most once per minute. It accepts a single integer quote adjustment of at most 20 basis points in either direction. An invalid reply, request failure or timeout brings it back to local rules. I exercised this with a local mock endpoint. Real providers are still subject to their own browser access rules.
-
-Charts use [TradingView Lightweight Charts™](https://www.tradingview.com/). Third-party notices ship with the static build.
+The build emits ES modules and TypeScript declarations in `dist/`, with zero runtime dependencies. The public entry point exports the English and Chinese dictionaries for hosts that render their own interface. The project keeps links to its earlier implementations in [history.md](docs/history.md).

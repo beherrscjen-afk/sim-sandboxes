@@ -1,6 +1,6 @@
-import type { Asset, Level, OrderReason, Receipt, Side, Ticket, Trade } from './types'
-import { fee, Ledger, PRICE_CAP, QTY_CAP, remainingTradeQty, type Order } from './ledger'
-export { MAX_ORDERS, type Order } from './ledger'
+import type { Asset, Level, OrderReason, Receipt, Side, Ticket, Trade } from './types.js'
+import { fee, Ledger, PRICE_CAP, QTY_CAP, remainingTradeQty, type Order } from './ledger.js'
+export { MAX_ORDERS, type Order } from './ledger.js'
 
 const within = (n: number, cap: number) => Number.isSafeInteger(n) && n > 0 && n <= cap
 const better = (side: Side, a: number, b: number) => (side === 'buy' ? a > b : a < b)
@@ -20,13 +20,15 @@ export class OrderBook {
   version = 0
   onTrade?: (asset: Asset, trade: Trade) => void
 
+  accepts?: (maker: Order, taker: Order, qty: number) => number
+
   constructor(
     asset: Asset,
     ledger: Ledger,
     initialPrice: number,
     onTrade?: (asset: Asset, trade: Trade) => void,
   ) {
-    if (![0, 1, 2].includes(asset) || !within(initialPrice, PRICE_CAP)) throw Error('Invalid market')
+    if (!ledger.hasAsset(asset) || !within(initialPrice, PRICE_CAP)) throw Error('Invalid market')
     this.asset = asset
     this.ledger = ledger
     this.price = initialPrice
@@ -121,7 +123,7 @@ export class OrderBook {
     return result
   }
 
-  place(owner: string, ticket: Ticket, bps: number, tick: number): Receipt {
+  place(owner: string, ticket: Ticket, bps: number, tick: number, marketPriceLimit?: number): Receipt {
     const { side, asset, kind, qty } = ticket
     if (!within(qty, QTY_CAP))
       return reject('invalidQty', Number.isSafeInteger(qty) && qty >= 0 ? qty : 0)
@@ -150,18 +152,32 @@ export class OrderBook {
     while (order.qty && opposing.length) {
       const maker = opposing[0]
       if (limit && better(side, maker.price, price)) break
+      if (!limit && marketPriceLimit !== undefined && better(side, maker.price, marketPriceLimit)) {
+        stop = 'priceLimit'
+        break
+      }
       if (maker.owner === owner) {
         stop = 'selfTrade'
         break
       }
-      const amount = this.ledger.settle(maker, order)
+      const capacity = this.accepts?.(maker, order, Math.min(maker.qty, order.qty))
+      if (capacity === 0) {
+        stop = 'warehouseFull'
+        break
+      }
+      const amount = this.ledger.settle(maker, order, capacity)
       if (typeof amount === 'string') {
         stop = amount
         break
       }
       if (!maker.qty) opposing.shift()
+      const previousPrice = this.price
       this.price = maker.price
-      const trade = { tick, side, price: maker.price, qty: amount }
+      const trade = { tick, side, price: maker.price, qty: amount, previousPrice,
+        makerOrderId: maker.id, takerOrderId: order.id || null,
+        buyer: maker.side === 'buy' ? maker.owner : owner, seller: maker.side === 'sell' ? maker.owner : owner,
+        buyTax: fee(maker.price, maker.side === 'buy' ? maker.bps : bps) * amount,
+        sellTax: fee(maker.price, maker.side === 'sell' ? maker.bps : bps) * amount }
       if (this.trades.length === 100) this.trades.shift()
       this.trades.push(trade)
       this.version++
@@ -187,6 +203,10 @@ export class OrderBook {
     }
     this.ledger.release(order)
     return { ok: filled > 0, filled, remaining, reason: stop ?? 'emptyBook', cancelledRemainder: true }
+  }
+
+  quotes(side: Side): Iterable<Readonly<Order>> {
+    return this.queues[side]
   }
 
   cancel(owner: string, id: number): Receipt {

@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { improveQuote } from '../src/ui/orderPricing'
+import { improveQuote, makerQuoteCenter } from '../src/engine/orderPricing.js'
+
+test('valid nonzero bias moves low-priced quotes by a tick within the 2% cap', () => {
+  assert.equal(makerQuoteCenter(160, 1), 161)
+  assert.equal(makerQuoteCenter(160, -1), 159)
+  assert.equal(makerQuoteCenter(160, 200), 163)
+  assert.equal(makerQuoteCenter(160, 201), 160)
+  assert.equal(makerQuoteCenter(49, 200), 49)
+})
 
 test('inside-spread shortcuts improve the same-side price without crossing', () => {
   assert.equal(improveQuote('buy', 10, 16), 11)

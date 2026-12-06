@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { assetIndex } from '../src/game/catalog.js'
+import { Warehouse } from '../src/game/warehouse.js'
+
+const medkit = assetIndex('field_medkit')
+const boards = assetIndex('circuit_board')
+const parts = assetIndex('weapon_parts')
+const vest = assetIndex('ballistic_vest')
+
+test('putting items in staging or on sale uses the same total capacity', () => {
+  const warehouse = new Warehouse()
+  assert.equal(warehouse.add(medkit, 100), true)
+  assert.equal(warehouse.move(1, 'backpack', 0, 0).ok, true)
+  assert.equal(warehouse.list([2]), true)
+  const view = warehouse.snapshot()
+  assert.equal(view.warehouseGridUsedSlots, 98)
+  assert.equal(view.backpackUsedSlots, 1)
+  assert.equal(view.listedUsedSlots, 1)
+  assert.equal(view.totalQuotaUsed, 100)
+  assert.equal(warehouse.add(boards, 1), false)
+  assert.equal(warehouse.list([1]), false)
+  assert.deepEqual(warehouse.itemsFor(medkit, 1), [3])
+  assert.equal(warehouse.removeGrid([1]), false)
+  assert.equal(warehouse.sold([2]), true)
+  assert.equal(warehouse.add(boards, 1), true)
+  warehouse.audit([99, 0, 1, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0])
+})
+
+test('moves respect both boundaries and collisions; rotated items detect stale commands', () => {
+  const warehouse = new Warehouse()
+  assert.equal(warehouse.add(parts, 2), true)
+  assert.deepEqual(warehouse.move(1, 'warehouse', 1, 0), { ok: false, reason: 'INVALID_PLACEMENT' })
+  assert.deepEqual(warehouse.move(1, 'backpack', 3, 3), { ok: false, reason: 'INVALID_PLACEMENT' })
+  assert.deepEqual(warehouse.move(1, 'backpack', 3, 3, true), { ok: false, reason: 'INVALID_PLACEMENT' })
+  assert.equal(warehouse.move(1, 'backpack', 3, 2, false, 0).ok, true)
+  assert.deepEqual(warehouse.rotate(1, 0), { ok: false, reason: 'STALE_ITEM' })
+  assert.deepEqual(warehouse.rotate(1, 1), { ok: false, reason: 'INVALID_PLACEMENT' })
+  assert.equal(warehouse.move(1, 'backpack', 2, 2).ok, true)
+  assert.equal(warehouse.rotate(1, 2).ok, true)
+  assert.deepEqual(warehouse.find(1), {
+    instanceId: 1, assetId: 'weapon_parts', revision: 3, zone: 'backpack', x: 2, y: 2,
+    width: 2, height: 1, rotated: true,
+  })
+  warehouse.audit([0, 2, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0])
+})
+
+test('failed cancellation leaves the same frozen instance available for a later retry', () => {
+  const warehouse = new Warehouse()
+  assert(warehouse.add(vest, 1))
+  assert(warehouse.list([1]))
+  assert(warehouse.add(medkit, 96))
+  const before = warehouse.snapshot()
+  assert.equal(warehouse.unlist([1]), false)
+  assert.deepEqual(warehouse.snapshot(), before)
+  assert.deepEqual(warehouse.rotate(1), { ok: false, reason: 'ITEM_LISTED' })
+  assert(warehouse.move(90, 'warehouse', 6, 9).ok)
+  assert(warehouse.move(91, 'warehouse', 7, 9).ok)
+  assert(warehouse.unlist([1]))
+  const vestItem = warehouse.find(1)!
+  assert.deepEqual({ id: vestItem.instanceId, x: vestItem.x, y: vestItem.y }, { id: 1, x: 8, y: 8 })
+  assert.equal(warehouse.snapshot().listedUsedSlots, 0)
+  warehouse.audit([96, 0, 0, 0, 1, 0, 0], [0, 0, 0, 0, 0, 0, 0])
+})
+
+test('rejected listing restores the same item coordinates and revision', () => {
+  const warehouse = new Warehouse()
+  assert(warehouse.add(parts, 1))
+  assert(warehouse.move(1, 'warehouse', 4, 7, true).ok)
+  const item = warehouse.find(1)!
+  assert(warehouse.list([1]))
+  assert(warehouse.restoreListing([item]))
+  assert.equal(warehouse.find(1), item)
+})
+
+test('incoming lots are all-or-nothing even after a first item could fit', () => {
+  const warehouse = new Warehouse()
+  assert(warehouse.add(medkit, 92))
+  assert(warehouse.move(89, 'warehouse', 2, 9).ok)
+  assert(warehouse.move(90, 'warehouse', 3, 9).ok)
+  const before = warehouse.replayState()
+  const trial = warehouse.clone()
+  assert.equal(warehouse.add(vest, 2), false)
+  assert.deepEqual(warehouse.replayState(), before)
+  assert(trial.add(vest, 1))
+  assert.equal(trial.find(93)?.assetId, 'ballistic_vest')
+  assert.equal(warehouse.find(93), undefined)
+})
+
+test('organizing an odd-height warehouse reclaims what fits and is idempotent', () => {
+  const warehouse = new Warehouse()
+  assert(warehouse.add(vest, 25))
+  for (let i = 0; i < 4; i++) assert(warehouse.move(i + 1, 'backpack', i % 2 * 2, Math.floor(i / 2) * 2).ok)
+  assert.equal(warehouse.expand(64_999), false)
+  assert.equal(warehouse.expand(65_000), true)
+  assert.equal(warehouse.expand(0), false)
+  assert.equal(warehouse.snapshot().capacity, 150)
+  assert.equal(warehouse.snapshot().nextExpansionCash, 100_000)
+  assert(warehouse.add(vest, 12))
+  assert.deepEqual(warehouse.organize(), { ok: true, reclaimed: 2 })
+  const packed = warehouse.snapshot()
+  assert.equal(packed.warehouseGridUsedSlots, 140)
+  assert.equal(packed.backpackUsedSlots, 8)
+  assert.equal(packed.totalQuotaUsed, 148)
+  assert.deepEqual(warehouse.organize(), { ok: true, reclaimed: 0 })
+  assert.deepEqual(warehouse.snapshot(), packed)
+  assert(warehouse.add(parts, 1))
+  assert.equal(warehouse.itemsFor(parts, 1).length, 1)
+  assert.equal(warehouse.find(38)?.rotated, true)
+  assert.equal(warehouse.expand(100_000), true)
+  assert.equal(warehouse.snapshot().capacity, 200)
+  assert.equal(warehouse.snapshot().nextExpansionCash, null)
+  assert.deepEqual(warehouse.organize(), { ok: true, reclaimed: 2 })
+  warehouse.audit([0, 1, 0, 0, 37, 0, 0], [0, 0, 0, 0, 0, 0, 0])
+})

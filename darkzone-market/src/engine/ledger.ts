@@ -1,4 +1,4 @@
-import type { Asset, OrderReason, Side } from './types'
+import type { Asset, OrderReason, Side } from './types.js'
 
 // Supply caps make even the entire world's mark-to-market value a safe integer.
 const CASH_CAP = 1e15
@@ -6,11 +6,9 @@ const STOCK_CAP = 1e9
 export const PRICE_CAP = 1e6
 export const QTY_CAP = 1e6
 export const MAX_ORDERS = 24
-const assets = [0, 1, 2] as const
-const zero = () => [0, 0, 0]
+// With up to eight assets, CASH_CAP + 8 * STOCK_CAP * PRICE_CAP is safe.
+const DEFAULT_ASSET_COUNT = 3
 const natural = (n: number) => Number.isSafeInteger(n) && n >= 0
-const basket = (items: readonly number[]) =>
-  items.length === 3 && assets.every((i) => natural(items[i]) && items[i] <= STOCK_CAP)
 
 // Round per unit, so partitioning a fill cannot invalidate the reservation.
 export const fee = (price: number, bps: number) => Math.ceil((price * bps) / 10_000)
@@ -44,19 +42,35 @@ export class Ledger {
   private initialMoney: number
   private initialStock: number[]
   readonly publicStock: number[]
-  readonly produced = zero()
-  readonly consumed = zero()
-  readonly traded = zero()
+  private readonly assets: readonly number[]
+  readonly produced: number[]
+  readonly consumed: number[]
+  readonly traded: number[]
   reserve: number
   taxes = 0
   taxPool = 0
   minted = 0
 
-  constructor(cash = 0, stock: readonly number[] = zero()) {
-    if (!natural(cash) || cash > CASH_CAP || !basket(stock)) throw Error('Invalid reserve')
+  constructor(cash = 0, stock: readonly number[] = [0, 0, 0], assetCount = DEFAULT_ASSET_COUNT) {
+    if (!natural(assetCount) || assetCount < 1 || assetCount > 8) throw Error('Invalid asset count')
+    this.assets = Array.from({ length: assetCount }, (_, index) => index)
+    this.produced = this.zero()
+    this.consumed = this.zero()
+    this.traded = this.zero()
+    if (!natural(cash) || cash > CASH_CAP || !this.basket(stock)) throw Error('Invalid reserve')
     this.initialMoney = this.reserve = cash
     this.initialStock = [...stock]
     this.publicStock = [...stock]
+  }
+
+  hasAsset(index: number) {
+    return natural(index) && index < this.assets.length
+  }
+  private zero() {
+    return this.assets.map(() => 0)
+  }
+  private basket(items: readonly number[]) {
+    return items.length === this.assets.length && this.assets.every((i) => natural(items[i]) && items[i] <= STOCK_CAP)
   }
 
   get money() {
@@ -65,7 +79,7 @@ export class Ledger {
   get publicCash() {
     return this.reserve + this.taxPool
   }
-  private supply(i: Asset) {
+  private supply(i: number) {
     return this.initialStock[i] + (this.produced[i] - this.consumed[i])
   }
 
@@ -74,16 +88,16 @@ export class Ledger {
       this.accounts.has(owner) ||
       !natural(cash) ||
       cash > CASH_CAP - this.money ||
-      !basket(stock) ||
-      assets.some(
+      !this.basket(stock) ||
+      this.assets.some(
         (i) => stock[i] > STOCK_CAP - this.supply(i) || stock[i] > STOCK_CAP - this.initialStock[i],
       )
     )
       throw Error('Invalid endowment')
-    this.accounts.set(owner, { cash, locked: 0, stock: [...stock], held: zero() })
+    this.accounts.set(owner, { cash, locked: 0, stock: [...stock], held: this.zero() })
     this.reservations.set(owner, new Set())
     this.initialMoney += cash
-    for (const i of assets) this.initialStock[i] += stock[i]
+    for (const i of this.assets) this.initialStock[i] += stock[i]
   }
 
   account(owner: string) {
@@ -95,11 +109,16 @@ export class Ledger {
   value(owner: string, prices: readonly number[]) {
     const a = this.account(owner)
     let nav = a.cash + a.locked
-    for (const i of assets) {
+    for (const i of this.assets) {
       if (!natural(prices[i]) || prices[i] > PRICE_CAP) throw Error('Invalid valuation price')
       nav += prices[i] * (a.stock[i] + a.held[i])
     }
     return nav
+  }
+
+  replayState() {
+    return [this.sequence, this.initialMoney, this.initialStock, this.reserve, this.taxPool, this.publicStock,
+      this.produced, this.consumed, this.traded, this.taxes, this.minted, [...this.accounts.entries()]]
   }
 
   canMint(cash: number) {
@@ -115,6 +134,18 @@ export class Ledger {
 
   canReserve(owner: string) {
     return this.reservations.get(owner)!.size < MAX_ORDERS && natural(this.sequence + 1)
+  }
+
+  orders(owner: string): readonly Readonly<Order>[] {
+    return Array.from(this.reservations.get(owner) ?? [])
+  }
+
+  payPublic(owner: string, amount: number) {
+    const account = this.account(owner)
+    if (!natural(amount) || amount > account.cash) return false
+    account.cash -= amount
+    this.taxPool += amount
+    return true
   }
 
   // Retire a complete tranche using free agent cash only. Preflight keeps a rejected
@@ -148,44 +179,46 @@ export class Ledger {
     if (
       !natural(cash) ||
       cash > this.reserve ||
-      !basket(stock) ||
-      assets.some((i) => stock[i] > this.publicStock[i])
+      !this.basket(stock) ||
+      this.assets.some((i) => stock[i] > this.publicStock[i])
     )
       return false
     const a = this.account(owner)
     this.reserve -= cash
     a.cash += cash
-    for (const i of assets) {
+    for (const i of this.assets) {
       this.publicStock[i] -= stock[i]
       a.stock[i] += stock[i]
     }
     return true
   }
 
-  consume(owner: string, stock: readonly number[]) {
+  canConsume(owner: string, stock: readonly number[]) {
     const a = this.account(owner)
-    if (
-      !basket(stock) ||
-      assets.some((i) => stock[i] > a.stock[i] || !natural(this.consumed[i] + stock[i]))
-    )
-      return false
-    for (const i of assets) {
-      a.stock[i] -= stock[i]
-      this.consumed[i] += stock[i]
-    }
-    return true
+    return this.basket(stock) &&
+      this.assets.every((i) => stock[i] <= a.stock[i] && natural(this.consumed[i] + stock[i]))
+  }
+
+  consume(owner: string, stock: readonly number[]) {
+    return this.convert(owner, stock, this.zero())
   }
 
   produce(owner: string, stock: readonly number[]) {
+    return this.convert(owner, this.zero(), stock)
+  }
+
+  convert(owner: string, inputs: readonly number[], outputs: readonly number[]) {
     const a = this.account(owner)
     if (
-      !basket(stock) ||
-      assets.some((i) => stock[i] > STOCK_CAP - this.supply(i) || !natural(this.produced[i] + stock[i]))
+      !this.canConsume(owner, inputs) || !this.basket(outputs) ||
+      this.assets.some((i) => outputs[i] > STOCK_CAP - (this.supply(i) - inputs[i]) ||
+        !natural(this.produced[i] + outputs[i]))
     )
       return false
-    for (const i of assets) {
-      a.stock[i] += stock[i]
-      this.produced[i] += stock[i]
+    for (const i of this.assets) {
+      a.stock[i] += outputs[i] - inputs[i]
+      this.consumed[i] += inputs[i]
+      this.produced[i] += outputs[i]
     }
     return true
   }
@@ -228,7 +261,7 @@ export class Ledger {
     o.qty -= qty
   }
 
-  settle(maker: Order, taker: Order): number | OrderReason {
+  settle(maker: Order, taker: Order, capacity = Number.MAX_SAFE_INTEGER): number | OrderReason {
     const buy = maker.side === 'buy' ? maker : taker
     const sell = maker.side === 'sell' ? maker : taker
     const buyer = this.account(buy.owner)
@@ -236,7 +269,7 @@ export class Ledger {
     const { price, asset } = maker
     const paid = price + fee(price, buy.bps)
     const received = price - fee(price, sell.bps)
-    let qty = Math.min(buy.qty, sell.qty)
+    let qty = Math.min(buy.qty, sell.qty, capacity)
     if (!buy.id) qty = Math.min(qty, Math.floor(buyer.cash / paid))
     if (!sell.id) qty = Math.min(qty, seller.stock[asset])
     if (!qty) return !buy.id ? 'cashShort' : 'stockShort'
@@ -273,13 +306,13 @@ export class Ledger {
         ...this.consumed,
         ...this.traded,
       ].every(natural) ||
-      !basket(inventory)
+      !this.basket(inventory)
     )
       throw Error('Public balances')
     for (const [owner, a] of this.accounts) {
       const active = this.reservations.get(owner)!
       let locked = 0
-      const held = zero()
+      const held = this.zero()
       for (const o of active) {
         if (ordersById) {
           const order = ordersById.get(o.id)
@@ -295,14 +328,14 @@ export class Ledger {
       if (active.size > MAX_ORDERS || a.locked !== locked || !natural(a.cash) || !natural(a.locked))
         throw Error('Cash or order count: ' + owner)
       total += a.cash + a.locked
-      for (const i of assets) {
+      for (const i of this.assets) {
         if (a.held[i] !== held[i] || !natural(a.stock[i]) || !natural(a.held[i]))
           throw Error('Inventory: ' + owner)
         inventory[i] += a.stock[i] + a.held[i]
       }
     }
     if (ordersById?.size) throw Error('Resting orders without reservations')
-    if (total !== this.money || assets.some((i) => inventory[i] !== this.supply(i)))
+    if (total !== this.money || this.assets.some((i) => inventory[i] !== this.supply(i)))
       throw Error('Supply mismatch')
   }
 }

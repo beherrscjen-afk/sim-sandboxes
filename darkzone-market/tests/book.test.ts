@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Ledger, MAX_ORDERS, PRICE_CAP, QTY_CAP } from '../src/engine/ledger'
-import { OrderBook } from '../src/engine/orderBook'
-import type { Side } from '../src/engine/types'
+import { Ledger, MAX_ORDERS, PRICE_CAP, QTY_CAP } from '../src/engine/ledger.js'
+import { OrderBook } from '../src/engine/orderBook.js'
+import type { Side } from '../src/engine/types.js'
 
 function fixture(cash = 1000) {
   const ledger = new Ledger(10, [0, 1, 0])
