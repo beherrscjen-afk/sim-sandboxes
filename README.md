@@ -12,13 +12,19 @@
 
 **以《暗区突围》市场为原型的浏览器模拟交易游戏——在二维战术仓库与动态盘口中，与 240 名自主 NPC 及接入 xAI Grok 的 AI 对手同场博弈。**
 
-[![Live Demo](https://img.shields.io/badge/Live_Demo-在线试玩_Darkzone_Market-f0a52b?style=for-the-badge&logo=githubpages&logoColor=141109)](https://beherrscjen-afk.github.io/sim-sandboxes/)
+[![Local Play](https://img.shields.io/badge/Local_Play-Vite_%2B_React_Web_UI-f0a52b?style=for-the-badge)](darkzone-market/web/start-web.bat)
 [![Engine](https://img.shields.io/badge/Engine-Zero_Dependency_TS-2dd4bf?style=for-the-badge)](darkzone-market/docs/protocol.md)
 [![xAI Grok](https://img.shields.io/badge/AI_Integration-xAI_Grok_4.7-1f2937?style=for-the-badge)](darkzone-market/tools/ai.ts)
 
-> **[点击立即在线试玩 Live Demo → https://beherrscjen-afk.github.io/sim-sandboxes/](https://beherrscjen-afk.github.io/sim-sandboxes/)**
+> **本地一键启动（无需任何 API 密钥或后端）**
 >
-> 纯静态前端在浏览器本地直接运行完整市场内核，**无需配置任何 API 密钥或后端**，默认中文并支持顶栏一键切换 English，打开即可在 30 秒内零门槛开局。
+> - **Windows 双击直开**：先构建引擎与前端（或在构建后直接双击 [`darkzone-market/web/start-web.bat`](darkzone-market/web/start-web.bat)），自动在本地拉起静态服务并打开中文试玩界面。
+> - **命令行一键启动**（Node.js 24+）：
+>   ```sh
+>   cd darkzone-market && npm ci && npm run build && cd web && npm ci && npm run build && node serve-local.mjs
+>   ```
+>
+> 默认中文界面并支持顶栏一键切换 English，打开即可在 30 秒内零门槛开局。
 
 ## 实机界面预览
 
@@ -48,7 +54,7 @@
 
 项目通过 [`grokIntegration`](darkzone-market/src/presentation/grok.ts) 预设与标准 Chat Completions 适配器（[`tools/ai.ts`](darkzone-market/tools/ai.ts)）接入 `xAI Grok`：
 
-- **线上纯静态零配置兜底（Browser）**：GitHub Pages 与网页前端默认启用「xAI Grok 接入模式 · 本地 Mock 兜底」（`mockPolicy` + `mockDecisionInterval = 24`），完全离线运行且**绝不在前端暴露或索要密钥**，点开即与 AI 对手同场冲榜。
+- **纯静态零配置兜底（Browser）**：浏览器前端默认启用「xAI Grok 接入模式 · 本地 Mock 兜底」（`mockPolicy` + `mockDecisionInterval = 24`），完全离线运行且**绝不在前端暴露或索要密钥**，点开即与 AI 对手同场冲榜。
 - **协议级权限隔离**：AI 对手仅通过 `dispatchAI()` 提交交易、兑换、策略与休战指令，严禁触碰玩家仓库网格、时钟调速或 5 项真人专属天灾；外部模型输出经 `parseAIAction()` 严格白名单与安全整数校验，超时或异常自动跳过当回合。
 - **本地 Node 实网对照（`XAI_API_KEY`）**：默认指向 `https://api.x.ai/v1/chat/completions` 与 `grok-4.7`（支持 `MARKET_AI_MODEL` / `MARKET_AI_BASE_URL` 覆盖）。
 
@@ -83,8 +89,8 @@ npm run build
 cd web
 npm ci
 npm run dev
-# 或生产构建并预览（GitHub Pages base=/sim-sandboxes/）
-npm run build && npm run preview
+# 或生产构建并一键启动本地静态服务（Windows 亦可直接双击 web/start-web.bat）
+npm run build && node serve-local.mjs
 
 # 3. 运行无头 CLI 与 xAI Grok 对照基准
 cd ..
